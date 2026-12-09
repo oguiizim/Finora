@@ -96,3 +96,44 @@ func (h *Handler) Simulate(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{"projection": p})
 }
+
+func (h *Handler) Pending(c *gin.Context) {
+	items, err := h.service.Pending(auth.UserID(c), businessNow())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "NÃ£o foi possÃ­vel carregar os gastos pendentes"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"occurrences": items})
+}
+
+func (h *Handler) Pay(c *gin.Context) {
+	expenseID, ok := id(c)
+	if !ok {
+		return
+	}
+	var request struct {
+		OccurrenceDate string `json:"occurrence_date"`
+		CategoryID     *int64 `json:"category_id"`
+	}
+	if err := c.ShouldBindJSON(&request); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Dados invÃ¡lidos"})
+		return
+	}
+	err := h.service.Pay(auth.UserID(c), expenseID, request.OccurrenceDate, request.CategoryID, businessNow())
+	if err != nil {
+		switch err.Error() {
+		case "recurring expense not found":
+			c.JSON(http.StatusNotFound, gin.H{"error": "Gasto recorrente nÃ£o encontrado"})
+		case "occurrence already accounted for":
+			c.JSON(http.StatusConflict, gin.H{"error": "Esta ocorrÃªncia jÃ¡ foi contabilizada"})
+		case "a valid category is required":
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Selecione uma categoria vÃ¡lida"})
+		case "recurring expense is inactive", "invalid occurrence for recurring expense", "invalid occurrence date", "occurrence must be in the current month":
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Esta ocorrÃªncia nÃ£o pode ser contabilizada"})
+		default:
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "NÃ£o foi possÃ­vel contabilizar o gasto. Tente novamente."})
+		}
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"success": true})
+}

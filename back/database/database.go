@@ -3,6 +3,7 @@ package database
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -48,21 +49,55 @@ func New() (*sql.DB, string, error) {
 
 func GetDatabaseConfig() (dsn, driver string, err error) {
 	if os.Getenv("USE_CLOUD") != "true" {
+		return GetDatabaseConfigFor("local")
+	}
+	if os.Getenv("NODE") == "development" {
+		return GetDatabaseConfigFor("dev")
+	}
+	return GetDatabaseConfigFor("prod")
+}
+
+// GetDatabaseConfigFor selects a target without changing the server environment.
+func GetDatabaseConfigFor(target string) (dsn, driver string, err error) {
+	if target == "local" {
 		name := os.Getenv("DATABASE_NAME")
 		if name == "" {
 			name = "local.db"
 		}
 		return "file:" + name, "sqlite", nil
 	}
-	urlKey, tokenKey := "PROD_DATABASE_URL", "PROD_DATABASE_AUTH_TOKEN"
-	if os.Getenv("NODE") == "development" {
-		urlKey, tokenKey = "DEV_DATABASE_URL", "DEV_DATABASE_AUTH_TOKEN"
+	prefix := ""
+	switch target {
+	case "dev":
+		prefix = "DEV"
+	case "prod":
+		prefix = "PROD"
+	default:
+		return "", "", errors.New("invalid database target")
 	}
+	urlKey, tokenKey := prefix+"_DATABASE_URL", prefix+"_DATABASE_AUTH_TOKEN"
 	url, token := os.Getenv(urlKey), os.Getenv(tokenKey)
 	if url == "" || token == "" {
-		return "", "", errors.New(urlKey + " and " + tokenKey + " are required when USE_CLOUD=true")
+		return "", "", errors.New(urlKey + " and " + tokenKey + " are required")
 	}
 	return url + "?authToken=" + token, "libsql", nil
+}
+
+// OpenTarget opens an explicitly selected database.
+func OpenTarget(target string) (*sql.DB, error) {
+	dsn, driver, err := GetDatabaseConfigFor(target)
+	if err != nil {
+		return nil, err
+	}
+	db, err := sql.Open(driver, dsn)
+	if err != nil {
+		return nil, err
+	}
+	if err := db.Ping(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return db, nil
 }
 
 // Kept as compatibility helpers for callers that need an explicit target.
@@ -76,92 +111,66 @@ func NewLocalConnection() (*sql.DB, error) {
 }
 
 func SeedDatabase(db *sql.DB) {
+	if err := EnsureMigrationsTable(db); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func EnsureMigrationsTable(db *sql.DB) error {
 	_, err := db.Exec(`CREATE TABLE IF NOT EXISTS migrations(
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		name TEXT NOT NULL UNIQUE,
 		updated BOOLEAN DEFAULT (false),
 		created_at TEXT NOT NULL DEFAULT (datetime('now')),
 		updated_at TEXT DEFAULT (datetime('now'))
-		);`)
-	if err != nil {
-		log.Fatal(err)
-	}
+	)`)
+	return err
 }
 
-func ExecMigrations(database *sql.DB, name string) {
-	dir := "./" + os.Getenv("DIRECTORY")
-
+// ExecMigrations applies each pending file and its history entry atomically.
+func ExecMigrations(db *sql.DB, name string) error {
+	if err := EnsureMigrationsTable(db); err != nil {
+		return fmt.Errorf("create migrations table: %w", err)
+	}
+	dir := os.Getenv("DIRECTORY")
+	if dir == "" {
+		dir = "_sql"
+	}
 	files, err := os.ReadDir(dir)
 	if err != nil {
-		log.Fatal(err)
+		return fmt.Errorf("read migrations directory: %w", err)
 	}
-
 	for _, file := range files {
 		if file.IsDir() || filepath.Ext(file.Name()) != ".sql" {
 			continue
 		}
-
-		var migration Migration
-
-		err := database.QueryRow(`
-            SELECT id, name, updated
-            FROM migrations
-            WHERE name = ?
-        `, file.Name()).Scan(
-			&migration.Id,
-			&migration.Name,
-			&migration.Updated,
-		)
-
-		if err == sql.ErrNoRows {
-			_, err := database.Exec(`
-                INSERT INTO migrations (name, updated, created_at, updated_at)
-                VALUES (?, ?, ?, ?)
-            `, file.Name(), false, time.Now().Format("2006-01-02 15:04:05"), time.Now().Format("2006-01-02 15:04:05"))
-
-			if err != nil {
-				log.Fatal(err)
-			}
-
-			err = database.QueryRow(`
-                SELECT id, name, updated
-                FROM migrations
-                WHERE name = ?
-            `, file.Name()).Scan(
-				&migration.Id,
-				&migration.Name,
-				&migration.Updated,
-			)
-
-			if err != nil {
-				log.Fatal(err)
-			}
-
-		} else if err != nil {
-			log.Fatal(err)
+		var updated bool
+		err := db.QueryRow(`SELECT updated FROM migrations WHERE name = ?`, file.Name()).Scan(&updated)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("check migration %s: %w", file.Name(), err)
 		}
-
-		if !migration.Updated {
-			path := filepath.Join(dir, file.Name())
-
-			data, err := os.ReadFile(path)
-			if err != nil {
-				log.Fatal(err)
-			}
-
-			if _, err := database.Exec(string(data)); err != nil {
-				log.Fatal(err)
-			}
-
-			if _, err := database.Exec(`
-                UPDATE migrations
-                SET updated = true, updated_at = ?
-                WHERE id = ?
-            `, time.Now().Format("2006-01-02 15:04:05"), migration.Id); err != nil {
-				log.Fatal(err)
-			}
-
-			log.Printf("Migration: %s | Database: %s", file.Name(), name)
+		if err == nil && updated {
+			continue
 		}
+		data, err := os.ReadFile(filepath.Join(dir, file.Name()))
+		if err != nil {
+			return fmt.Errorf("read migration %s: %w", file.Name(), err)
+		}
+		tx, err := db.Begin()
+		if err != nil {
+			return fmt.Errorf("begin migration %s: %w", file.Name(), err)
+		}
+		if _, err = tx.Exec(string(data)); err == nil {
+			_, err = tx.Exec(`INSERT INTO migrations(name, updated) VALUES (?, true) ON CONFLICT(name) DO UPDATE SET updated=true, updated_at=datetime('now')`, file.Name())
+		}
+		if err != nil {
+			tx.Rollback()
+			return fmt.Errorf("apply migration %s: %w", file.Name(), err)
+		}
+		if err = tx.Commit(); err != nil {
+			return fmt.Errorf("commit migration %s: %w", file.Name(), err)
+		}
+		log.Printf("Migration: %s | Database: %s", file.Name(), name)
 	}
+	return nil
 }
