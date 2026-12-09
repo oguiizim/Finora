@@ -14,10 +14,14 @@ func scan(row interface{ Scan(...any) error }) (*Expense, error) {
 	var e Expense
 	var start, end sql.NullString
 	var created, updated string
-	var category sql.NullInt64
-	err := row.Scan(&e.ID, &e.UserID, &e.Name, &e.Amount, &category, &e.Frequency, &start, &end, &e.Status, &created, &updated)
+	var category, installments sql.NullInt64
+	err := row.Scan(&e.ID, &e.UserID, &e.Name, &e.Amount, &category, &e.Frequency, &start, &end, &e.Status, &created, &updated, &installments, &e.PaidInstallments)
 	if err != nil {
 		return nil, err
+	}
+	if installments.Valid {
+		value := int(installments.Int64)
+		e.Installments = &value
 	}
 	if category.Valid {
 		e.CategoryID = &category.Int64
@@ -46,7 +50,7 @@ func scan(row interface{ Scan(...any) error }) (*Expense, error) {
 	return &e, err
 }
 
-const selectExpense = `SELECT id, user_id, name, amount, category_id, frequency, start_date, end_date, status, created_at, updated_at FROM recurring_expenses`
+const selectExpense = `SELECT id, user_id, name, amount, category_id, frequency, start_date, end_date, status, created_at, updated_at, installments, paid_installments FROM recurring_expenses`
 
 func (r *Repository) List(user int64) ([]Expense, error) {
 	rows, err := r.db.Query(selectExpense+` WHERE user_id = ? ORDER BY amount DESC, id DESC`, user)
@@ -72,7 +76,7 @@ func (r *Repository) Get(user, id int64) (*Expense, error) {
 	return e, err
 }
 func (r *Repository) Create(e Expense) (*Expense, error) {
-	result, err := r.db.Exec(`INSERT INTO recurring_expenses(user_id,name,amount,category_id,frequency,start_date,end_date,status) VALUES(?,?,?,?,?,?,?,?)`, e.UserID, e.Name, e.Amount, e.CategoryID, e.Frequency, e.StartDate.Format("2006-01-02"), dateOrNil(e.EndDate), e.Status)
+	result, err := r.db.Exec(`INSERT INTO recurring_expenses(user_id,name,amount,category_id,frequency,start_date,end_date,status,installments,paid_installments) VALUES(?,?,?,?,?,?,?,?,?,?)`, e.UserID, e.Name, e.Amount, e.CategoryID, e.Frequency, e.StartDate.Format("2006-01-02"), dateOrNil(e.EndDate), e.Status, e.Installments, e.PaidInstallments)
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +87,7 @@ func (r *Repository) Create(e Expense) (*Expense, error) {
 	return r.Get(e.UserID, id)
 }
 func (r *Repository) Update(e Expense) (*Expense, error) {
-	result, err := r.db.Exec(`UPDATE recurring_expenses SET name=?,amount=?,category_id=?,frequency=?,start_date=?,end_date=?,status=?,updated_at=? WHERE id=? AND user_id=?`, e.Name, e.Amount, e.CategoryID, e.Frequency, e.StartDate.Format("2006-01-02"), dateOrNil(e.EndDate), e.Status, time.Now().Format("2006-01-02 15:04:05"), e.ID, e.UserID)
+	result, err := r.db.Exec(`UPDATE recurring_expenses SET name=?,amount=?,category_id=?,frequency=?,start_date=?,end_date=?,status=?,installments=?,paid_installments=?,updated_at=? WHERE id=? AND user_id=?`, e.Name, e.Amount, e.CategoryID, e.Frequency, e.StartDate.Format("2006-01-02"), dateOrNil(e.EndDate), e.Status, e.Installments, e.PaidInstallments, time.Now().Format("2006-01-02 15:04:05"), e.ID, e.UserID)
 	if err != nil {
 		return nil, err
 	}
