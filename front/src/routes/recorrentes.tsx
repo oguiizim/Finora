@@ -579,10 +579,7 @@ function Page() {
               style={{ gridTemplateColumns: Number(draft.installments) > 0 ? "minmax(0, 1fr) minmax(0, 1fr)" : "minmax(0, 1fr) minmax(0, 0fr)", columnGap: Number(draft.installments) > 0 ? "0.75rem" : "0rem" }}
             >
             <label className="block min-w-0 text-xs font-medium">
-              Número de parcelas{" "}
-              <span className="font-normal text-slate-500 dark:text-zinc-400">
-                (opcional)
-              </span>
+              Número de parcelas
               <input
                 type="text"
                 inputMode="numeric"
@@ -600,7 +597,7 @@ function Page() {
                 <label className={`block min-w-0 whitespace-nowrap text-xs font-medium transition-opacity duration-300 motion-reduce:transition-none ${Number(draft.installments) > 0 ? "opacity-100" : "opacity-0"}`}>
                   Parcelas pagas
                   <input type="text" inputMode="numeric" pattern="[0-9]*" maxLength={5}
-                    required={Number(draft.installments) > 0} disabled={Number(draft.installments) <= 0}
+                    disabled={Number(draft.installments) <= 0}
                     value={draft.paid_installments}
                     onChange={(e) => setDraft({ ...draft, paid_installments: e.target.value.replace(/\D/g, "") })}
                     className="mt-1.5 block min-h-11.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-mono-tabular text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:ring-amber-400" />
