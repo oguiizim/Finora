@@ -38,6 +38,8 @@ type Draft = {
   name: string;
   amount: string;
   category_id: string;
+  installments: string;
+  paid_installments: string;
   frequency: Frequency;
   start_date: string;
   end_date: string;
@@ -47,6 +49,8 @@ const blank = (): Draft => ({
   name: "",
   amount: "",
   category_id: "",
+  installments: "",
+  paid_installments: "0",
   frequency: "MONTHLY",
   start_date: new Date().toISOString().slice(0, 10),
   end_date: "",
@@ -122,7 +126,7 @@ function DateField({
           maxLength={10}
           value={input}
           placeholder={optional ? "Sem término" : "dd/mm/aaaa"}
-          className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-mono-tabular text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:ring-amber-400"
+          className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-mono-tabular text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:ring-amber-400"
           onChange={(event) => {
             const next = formatDateDigits(event.target.value);
             setInput(next);
@@ -277,11 +281,15 @@ function Page() {
   const save = useMutation({
     mutationFn: (d: Draft) => {
       if (!d.category_id) throw new Error("Selecione uma categoria.");
+      if (Number(d.installments) > 10000) throw new Error("O máximo é 10000 parcelas.");
+      if (Number(d.installments) > 0 && Number(d.paid_installments) > Number(d.installments)) throw new Error("As parcelas pagas não podem superar o total de parcelas.");
       return saveRecurring({
         id: d.id,
         name: d.name,
         amount: parseCurrencyInputToCents(d.amount),
         category_id: d.category_id ? Number(d.category_id) : null,
+        installments: Number(d.installments) > 0 ? Number(d.installments) : null,
+        paid_installments: Number(d.installments) > 0 ? Number(d.paid_installments) : 0,
         frequency: d.frequency,
         start_date: d.start_date,
         end_date: d.end_date || null,
@@ -310,6 +318,8 @@ function Page() {
       name: x.name,
       amount: centsToDecimalInput(x.amount),
       category_id: x.category_id ? String(x.category_id) : "",
+      installments: x.installments ? String(x.installments) : "",
+      paid_installments: String(x.paid_installments ?? 0),
       frequency: x.frequency,
       start_date: x.start_date,
       end_date: x.end_date ?? "",
@@ -348,7 +358,9 @@ function Page() {
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <h2 className="truncate font-semibold">{x.name}</h2>
-                  <p className="mt-1 text-xs text-slate-500">{labels[x.frequency]}</p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {labels[x.frequency]}
+                  </p>
                 </div>
                 <p className="shrink-0 font-semibold tabular-nums">
                   {formatCurrencyFromCents(x.amount)}
@@ -546,7 +558,7 @@ function Page() {
                 value={draft.name}
                 onChange={(e) => setDraft({ ...draft, name: e.target.value })}
                 placeholder="Mercado"
-                className="mt-1.5 min-h-[46px] w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:ring-amber-400"
+                className="mt-1.5 min-h-11.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:ring-amber-400"
               />
             </label>
             <label className="block text-xs font-medium">
@@ -562,6 +574,39 @@ function Page() {
                 }
               />
             </label>
+            <div
+              className="grid items-end transition-[grid-template-columns,column-gap] duration-300 ease-in-out motion-reduce:transition-none"
+              style={{ gridTemplateColumns: Number(draft.installments) > 0 ? "minmax(0, 1fr) minmax(0, 1fr)" : "minmax(0, 1fr) minmax(0, 0fr)", columnGap: Number(draft.installments) > 0 ? "0.75rem" : "0rem" }}
+            >
+            <label className="block min-w-0 text-xs font-medium">
+              Número de parcelas{" "}
+              <span className="font-normal text-slate-500 dark:text-zinc-400">
+                (opcional)
+              </span>
+              <input
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={5}
+                value={draft.installments}
+                onChange={(e) =>
+                  setDraft({ ...draft, installments: e.target.value.replace(/\D/g, "") })
+                }
+                placeholder="Sem limite"
+                className="mt-1.5 min-h-11.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-mono-tabular text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:ring-amber-400"
+              />
+            </label>
+              <div className="min-w-0 overflow-hidden" aria-hidden={Number(draft.installments) <= 0}>
+                <label className={`block min-w-0 whitespace-nowrap text-xs font-medium transition-opacity duration-300 motion-reduce:transition-none ${Number(draft.installments) > 0 ? "opacity-100" : "opacity-0"}`}>
+                  Parcelas pagas
+                  <input type="text" inputMode="numeric" pattern="[0-9]*" maxLength={5}
+                    required={Number(draft.installments) > 0} disabled={Number(draft.installments) <= 0}
+                    value={draft.paid_installments}
+                    onChange={(e) => setDraft({ ...draft, paid_installments: e.target.value.replace(/\D/g, "") })}
+                    className="mt-1.5 block min-h-11.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-mono-tabular text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:ring-amber-400" />
+                </label>
+              </div>
+            </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <DateField
                 label="Início"
@@ -617,7 +662,7 @@ function Page() {
       )}
       {deleting && (
         <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-60 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
           role="alertdialog"
           aria-modal="true"
           aria-labelledby="delete-recurring-title"

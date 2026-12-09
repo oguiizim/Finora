@@ -128,7 +128,7 @@ func (h *Handler) Pay(c *gin.Context) {
 			c.JSON(http.StatusConflict, gin.H{"error": "Esta ocorrÃªncia jÃ¡ foi contabilizada"})
 		case "a valid category is required":
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Selecione uma categoria vÃ¡lida"})
-		case "recurring expense is inactive", "invalid occurrence for recurring expense", "invalid occurrence date", "occurrence must be in the current month":
+		case "recurring expense is inactive", "invalid occurrence for recurring expense", "invalid occurrence date", "occurrence must be in the current month", "all installments paid":
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Esta ocorrÃªncia nÃ£o pode ser contabilizada"})
 		default:
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "NÃ£o foi possÃ­vel contabilizar o gasto. Tente novamente."})

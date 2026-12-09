@@ -3,6 +3,7 @@ package recurring
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"sort"
 	"strconv"
 	"time"
@@ -18,11 +19,13 @@ func businessNow() time.Time {
 }
 
 type PendingOccurrence struct {
-	ID         int64  `json:"id"`
-	Name       string `json:"name"`
-	Amount     int64  `json:"amount"`
-	CategoryID *int64 `json:"category_id"`
-	Date       string `json:"date"`
+	ID                int64  `json:"id"`
+	Name              string `json:"name"`
+	Amount            int64  `json:"amount"`
+	CategoryID        *int64 `json:"category_id"`
+	Date              string `json:"date"`
+	InstallmentNumber *int   `json:"installment_number,omitempty"`
+	Installments      *int   `json:"installments,omitempty"`
 }
 
 func (s *Service) Pending(user int64, now time.Time) ([]PendingOccurrence, error) {
@@ -51,13 +54,23 @@ func (s *Service) Pending(user int64, now time.Time) ([]PendingOccurrence, error
 	}
 	result := []PendingOccurrence{}
 	for _, e := range expenses {
-		if e.Status != Active {
+		if e.Status != Active || (e.Installments != nil && e.PaidInstallments >= *e.Installments) {
 			continue
 		}
+		pendingCount := 0
 		for _, d := range occurrences(e, from, to) {
 			date := d.Format("2006-01-02")
 			if !paid[key(e.ID, date)] {
-				result = append(result, PendingOccurrence{e.ID, e.Name, e.Amount, e.CategoryID, date})
+				if e.Installments != nil && pendingCount >= *e.Installments-e.PaidInstallments {
+					break
+				}
+				pendingCount++
+				item := PendingOccurrence{ID: e.ID, Name: e.Name, Amount: e.Amount, CategoryID: e.CategoryID, Date: date, Installments: e.Installments}
+				if e.Installments != nil {
+					number := e.PaidInstallments + 1
+					item.InstallmentNumber = &number
+				}
+				result = append(result, item)
 			}
 		}
 	}
@@ -92,6 +105,9 @@ func (s *Service) Pay(user, id int64, date string, categoryID *int64, now time.T
 	if e.Status != Active {
 		return errors.New("recurring expense is inactive")
 	}
+	if e.Installments != nil && e.PaidInstallments >= *e.Installments {
+		return errors.New("all installments paid")
+	}
 	matches := occurrences(*e, occurrence, occurrence.AddDate(0, 0, 1))
 	if len(matches) != 1 || matches[0].Format("2006-01-02") != date {
 		return errors.New("invalid occurrence for recurring expense")
@@ -110,7 +126,12 @@ func (s *Service) Pay(user, id int64, date string, categoryID *int64, now time.T
 	if categoryID == nil || *categoryID < 1 {
 		return errors.New("a valid category is required")
 	}
-	result, err := tx.Exec(`INSERT INTO transactions (type,name,category_id,user_id,amount,date,status) SELECT 'EXPENSE',?,?,?,?,?,'PAID' WHERE EXISTS (SELECT 1 FROM categories WHERE id=? AND user_id=?)`, e.Name, *categoryID, user, e.Amount, now.Format("2006-01-02"), *categoryID, user)
+	name := e.Name
+	if e.Installments != nil {
+		index := e.PaidInstallments + 1
+		name = fmt.Sprintf("%s %d/%d", e.Name, index, *e.Installments)
+	}
+	result, err := tx.Exec(`INSERT INTO transactions (type,name,category_id,user_id,amount,date,status) SELECT 'EXPENSE',?,?,?,?,?,'PAID' WHERE EXISTS (SELECT 1 FROM categories WHERE id=? AND user_id=?)`, name, *categoryID, user, e.Amount, now.Format("2006-01-02"), *categoryID, user)
 	if err != nil {
 		return err
 	}
@@ -128,6 +149,19 @@ func (s *Service) Pay(user, id int64, date string, categoryID *int64, now time.T
 	_, err = tx.Exec(`INSERT INTO recurring_expense_payments (recurring_expense_id,transaction_id,occurrence_date,paid_at) VALUES (?,?,?,?)`, id, transactionID, date, now.UTC().Format("2006-01-02 15:04:05"))
 	if err != nil {
 		return err
+	}
+	if e.Installments != nil {
+		result, err := tx.Exec(`UPDATE recurring_expenses SET paid_installments=paid_installments+1, updated_at=datetime('now') WHERE id=? AND user_id=? AND paid_installments=? AND paid_installments<installments`, id, user, e.PaidInstallments)
+		if err != nil {
+			return err
+		}
+		count, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if count != 1 {
+			return errors.New("installment count changed")
+		}
 	}
 	return tx.Commit()
 }
