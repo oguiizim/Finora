@@ -5,6 +5,7 @@ import {
   ListOrdered,
   Repeat2,
   ChartNoAxesCombined,
+  CreditCard,
   LogOut,
   Monitor,
   Moon,
@@ -21,7 +22,7 @@ import { useAppUI } from "#/components/ui/theme-provider.tsx";
 import { useAuth } from "#/components/auth/auth-provider.tsx";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const { theme, resolvedTheme, setTheme, openQuickTransaction } = useAppUI();
+  const { theme, resolvedTheme, setTheme, openQuickTransaction, showToast } = useAppUI();
   const { session, signOut } = useAuth();
   const routerState = useRouterState();
   const currentPath = routerState.location.pathname;
@@ -33,6 +34,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     { to: "/", label: "Dashboard", icon: LayoutDashboard },
     { to: "/lancamentos", label: "Lançamentos", icon: ListOrdered },
     { to: "/categorias", label: "Categorias", icon: FolderKanban },
+    { to: "/cartoes", label: "Cartões", icon: CreditCard },
     { to: "/recorrentes", label: "Recorrentes", icon: Repeat2 },
     { to: "/simulacao", label: "Planejamento", icon: ChartNoAxesCombined },
     { to: "/configuracoes", label: "Configurações", icon: Settings },
@@ -117,7 +119,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </span>
             <button
               type="button"
-              onClick={() => void signOut()}
+              onClick={() => void signOut().catch(() => showToast("Não foi possível sair. Confira a conexão e tente novamente.", "error"))}
               title="Sair"
               aria-label="Sair"
               className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-red-600 dark:hover:bg-zinc-900"
@@ -251,7 +253,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </span>
                 <button
                   type="button"
-                  onClick={() => void signOut()}
+                  onClick={() => void signOut().catch(() => showToast("Não foi possível sair. Confira a conexão e tente novamente.", "error"))}
                   title="Sair"
                   aria-label="Sair"
                   className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-red-600 dark:hover:bg-zinc-900"
@@ -318,7 +320,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </button>
             <button
               type="button"
-              onClick={() => void signOut()}
+              onClick={() => void signOut().catch(() => showToast("Não foi possível sair. Confira a conexão e tente novamente.", "error"))}
               className="min-w-[38px] min-h-[38px] rounded-lg bg-slate-100 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 flex items-center justify-center text-slate-500 hover:text-red-600 dark:text-zinc-300"
               aria-label="Sair"
               title="Sair"

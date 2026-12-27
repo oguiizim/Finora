@@ -7,6 +7,7 @@ export type RecurringExpense = {
   name: string;
   amount: number;
   category_id?: number | null;
+  card_id?: number | null;
   installments?: number | null;
   paid_installments?: number;
   frequency: Frequency;
@@ -23,6 +24,7 @@ export type Projection = {
     month: string;
     monthly_income_average: number;
     recurring_total: number;
+    invoice_total: number;
     remaining_after_recurring: number;
     occurrences: { id: string; name: string; amount: number; date: string }[];
   }[];
@@ -141,4 +143,10 @@ export async function payRecurring(
       category_id: categoryId ? Number(categoryId) : null,
     }),
   });
+}
+
+export type CardBillingError = { id:number; name:string; date:string; message:string };
+export async function listCardBillingErrors() {
+  await apiFetch<void>("/recurring-expense/process-card-due", { method: "POST" });
+  return (await apiFetch<{errors:CardBillingError[]}>("/recurring-expense/card-errors")).errors;
 }

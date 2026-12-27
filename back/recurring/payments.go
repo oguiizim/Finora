@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strconv"
 	"time"
+
+	"github.com/oguiizim/finora/credit"
 )
 
 // businessNow uses the application's Brazilian civil date independently of server timezone.
@@ -83,11 +85,15 @@ func key(id int64, date string) string { return strconv.FormatInt(id, 10) + ":" 
 var ErrAlreadyPaid = errors.New("occurrence already accounted for")
 
 func (s *Service) Pay(user, id int64, date string, categoryID *int64, now time.Time) error {
+	return s.pay(user, id, date, categoryID, now, false)
+}
+
+func (s *Service) pay(user, id int64, date string, categoryID *int64, now time.Time, automatic bool) error {
 	occurrence, err := time.ParseInLocation("2006-01-02", date, time.Local)
 	if err != nil || occurrence.Format("2006-01-02") != date {
 		return errors.New("invalid occurrence date")
 	}
-	if occurrence.Year() != now.Year() || occurrence.Month() != now.Month() {
+	if !automatic && (occurrence.Year() != now.Year() || occurrence.Month() != now.Month()) {
 		return errors.New("occurrence must be in the current month")
 	}
 	tx, err := s.repository.db.Begin()
@@ -123,6 +129,31 @@ func (s *Service) Pay(user, id int64, date string, categoryID *int64, now time.T
 	if e.CategoryID != nil {
 		categoryID = e.CategoryID
 	}
+	if e.CardID != nil {
+		reserved := int64(0)
+		reservations, err := credit.Reservations(tx, user, *e.CardID, credit.CivilDate(now).Format("2006-01-02"))
+		if err != nil {
+			return err
+		}
+		for _, r := range reservations {
+			if r.ExpenseID == id && r.Date == date {
+				reserved = r.Amount
+				break
+			}
+		}
+		purchaseID, err := credit.CreatePurchaseInTx(tx, user, credit.PurchaseInput{CardID: *e.CardID, Description: e.Name, TotalAmount: e.Amount, Installments: 1, PurchaseDate: date, CategoryID: categoryID}, now, reserved)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(`INSERT INTO recurring_expense_payments (recurring_expense_id,credit_purchase_id,occurrence_date,paid_at) VALUES (?,?,?,?)`, id, purchaseID, date, now.UTC().Format("2006-01-02 15:04:05"))
+		if err != nil {
+			return err
+		}
+		if err = incrementPaidInstallments(tx, e, user, id); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
 	if categoryID == nil || *categoryID < 1 {
 		return errors.New("a valid category is required")
 	}
@@ -150,6 +181,13 @@ func (s *Service) Pay(user, id int64, date string, categoryID *int64, now time.T
 	if err != nil {
 		return err
 	}
+	if err = incrementPaidInstallments(tx, e, user, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func incrementPaidInstallments(tx *sql.Tx, e *Expense, user, id int64) error {
 	if e.Installments != nil {
 		result, err := tx.Exec(`UPDATE recurring_expenses SET paid_installments=paid_installments+1, updated_at=datetime('now') WHERE id=? AND user_id=? AND paid_installments=? AND paid_installments<installments`, id, user, e.PaidInstallments)
 		if err != nil {
@@ -163,5 +201,5 @@ func (s *Service) Pay(user, id int64, date string, categoryID *int64, now time.T
 			return errors.New("installment count changed")
 		}
 	}
-	return tx.Commit()
+	return nil
 }

@@ -4,6 +4,7 @@ import {
   type ResolvedPeriodRange,
 } from '#/domains/transactions/calculations.ts';
 import type { TransactionWithCategory } from '#/domains/transactions/queries.ts';
+import { financialImpact } from '#/domains/transactions/financial-impact.ts';
 import {
   formatCurrencyFromCents,
   formatMonthYearBR,
@@ -90,6 +91,8 @@ export interface CategoryWeeklyAnalysis {
   categoryName: string;
   color: string;
   totalExpenseInCents: number;
+  invoicePaymentsInCents: number;
+  invoicePaymentsExcluded: boolean;
   currentWeekStartDate: string;
   currentWeekEndDate: string;
   currentWeekIncomeInCents: number;
@@ -175,7 +178,7 @@ export function buildDashboardAnalytics(params: {
   referenceDate?: Date;
 }): DashboardData {
   const {
-    allTransactions,
+    allTransactions: rawTransactions,
     periodRange,
     monthsIntervalCount = 6,
     categoryId,
@@ -184,19 +187,13 @@ export function buildDashboardAnalytics(params: {
     referenceDate = new Date(),
   } = params;
 
-  const hasAnyTransactions = allTransactions.length > 0;
+  const cashImpact = (t: TransactionWithCategory) => financialImpact(t).cash;
+  const allTransactions = rawTransactions.filter(t => t.status === 'PAID' && t.financialRole !== 'CREDIT_PURCHASE').map(t => t.financialRole === 'INVOICE_PAYMENT' && t.type === 'INCOME' ? { ...t, type: 'EXPENSE' as const, amountInCents: -t.amountInCents } : t);
 
-  let totalIncomeInCents = 0;
-  let totalExpenseInCents = 0;
-  for (const transaction of allTransactions) {
-    if (transaction.type === 'INCOME') {
-      totalIncomeInCents += transaction.amountInCents;
-    } else {
-      totalExpenseInCents += transaction.amountInCents;
-    }
-  }
-  const { balanceInCents: totalBalanceInCents, status: totalBalanceStatus } =
-    calculatePeriodBalance(totalIncomeInCents, totalExpenseInCents);
+  const hasAnyTransactions = rawTransactions.some(t => t.status === 'PAID');
+
+  const cashTotal = rawTransactions.reduce((sum,t)=>sum+cashImpact(t),0);
+  const { balanceInCents: totalBalanceInCents, status: totalBalanceStatus } = calculatePeriodBalance(cashTotal,0);
 
   // 1. Filter current and previous period transactions
   const currentPeriodTxs = allTransactions.filter(
@@ -221,13 +218,12 @@ export function buildDashboardAnalytics(params: {
     else previousExpenseInCents += t.amountInCents;
   }
 
-  const { balanceInCents, status: balanceStatus } = calculatePeriodBalance(
-    incomeInCents,
-    expenseInCents,
-  );
+  const periodCash = rawTransactions.filter(t=>t.date>=periodRange.startDate && t.date<=periodRange.endDate).reduce((sum,t)=>sum+cashImpact(t),0);
+  const previousCash = rawTransactions.filter(t=>t.date>=periodRange.prevStartDate && t.date<=periodRange.prevEndDate).reduce((sum,t)=>sum+cashImpact(t),0);
+  const { balanceInCents, status: balanceStatus } = calculatePeriodBalance(periodCash,0);
   const { balanceInCents: previousBalanceInCents } = calculatePeriodBalance(
-    previousIncomeInCents,
-    previousExpenseInCents,
+    previousCash,
+    0,
   );
 
   const balanceVar = calculatePercentageVariation(
@@ -267,7 +263,7 @@ export function buildDashboardAnalytics(params: {
       monthLabel: formatMonthYearBR(ym),
       incomeInCents: mInc,
       expenseInCents: mExp,
-      balanceInCents: mInc - mExp,
+      balanceInCents: rawTransactions.filter(t=>t.date.startsWith(ym)).reduce((sum,t)=>sum+cashImpact(t),0),
     });
   }
 
@@ -497,15 +493,16 @@ export function buildDashboardAnalytics(params: {
     .sort((a, b) => b.amountInCents - a.amountInCents);
 
   const filteredCurrentPeriodTxs = categoryId
-    ? currentPeriodTxs.filter(
-        (transaction) =>
+    ? rawTransactions.filter(
+        (transaction) => transaction.status === 'PAID' && transaction.date >= periodRange.startDate && transaction.date <= periodRange.endDate &&
           (transaction.categoryId || 'uncategorized') === categoryId,
       )
     : currentPeriodTxs;
 
   // 5. Top Expenses in the Period
+  const selectedHasCardPurchases = !!categoryId && filteredCurrentPeriodTxs.some(t => t.financialRole === 'CREDIT_PURCHASE' && t.type === 'EXPENSE');
   const currentExpenseTxs = filteredCurrentPeriodTxs
-    .filter((t) => t.type === 'EXPENSE')
+    .filter((t) => t.type === 'EXPENSE' && (!selectedHasCardPurchases || t.financialRole !== 'INVOICE_PAYMENT'))
     .sort((a, b) => b.amountInCents - a.amountInCents);
   const currentExpenseTotalInCents = currentExpenseTxs.reduce(
     (sum, transaction) => sum + transaction.amountInCents,
@@ -707,10 +704,10 @@ export function buildDashboardAnalytics(params: {
 
   let categoryWeeklyAnalysis: CategoryWeeklyAnalysis | undefined;
   if (categoryId) {
-    const categoryTransactionsForAllTypes = allTransactions.filter(
-      (transaction) =>
-        (transaction.categoryId || 'uncategorized') === categoryId,
-    );
+    const matchingCategory = rawTransactions.filter(t => t.status === 'PAID' && (t.categoryId || 'uncategorized') === categoryId);
+    const hasCardPurchases = matchingCategory.some(t => t.financialRole === 'CREDIT_PURCHASE' && t.type === 'EXPENSE' && t.date >= periodRange.startDate && t.date <= periodRange.endDate);
+    const invoicePaymentsInCents = matchingCategory.filter(t => t.financialRole === 'INVOICE_PAYMENT' && t.date >= periodRange.startDate && t.date <= periodRange.endDate).reduce((sum,t) => sum + (t.type === 'EXPENSE' ? t.amountInCents : -t.amountInCents), 0);
+    const categoryTransactionsForAllTypes = matchingCategory.filter(t => !(t.financialRole === 'CREDIT_PURCHASE' && t.type === 'INCOME') && (!hasCardPurchases || t.financialRole !== 'INVOICE_PAYMENT')).map(t => t.financialRole === 'INVOICE_PAYMENT' && t.type === 'INCOME' ? { ...t, type: 'EXPENSE' as const, amountInCents: -t.amountInCents } : t);
     const categoryTransactions = categoryTransactionsForAllTypes.filter(
       (transaction) =>
         transaction.type === 'EXPENSE',
@@ -784,6 +781,8 @@ export function buildDashboardAnalytics(params: {
 
     categoryWeeklyAnalysis = {
       categoryId,
+      invoicePaymentsInCents,
+      invoicePaymentsExcluded: hasCardPurchases,
       categoryName: categorySample?.categoryName || selectedCategoryName || 'Categoria selecionada',
       color: categorySample?.categoryColor || selectedCategoryColor || '#16a34a',
       totalExpenseInCents: categoryPeriodTransactions

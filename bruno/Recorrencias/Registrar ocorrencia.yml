@@ -1,0 +1,22 @@
+info:
+  name: Registrar ocorrencia
+  type: http
+  seq: 4
+
+http:
+  method: POST
+  url: "{{base_url}}/api/recurring-expense/1/pay"
+  body:
+    type: json
+    data: |-
+      {
+        "occurrence_date": "2026-01-01",
+        "category_id": 1
+      }
+  auth: none
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+

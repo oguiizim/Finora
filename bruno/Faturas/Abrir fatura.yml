@@ -1,0 +1,14 @@
+info:
+  name: Abrir fatura
+  type: http
+  seq: 13
+
+http:
+  method: POST
+  url: "{{base_url}}/api/credit-invoice/1/reopen"
+  auth: none
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

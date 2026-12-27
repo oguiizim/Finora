@@ -1,8 +1,10 @@
 package recurring
 
 import (
+	"errors"
 	"github.com/gin-gonic/gin"
 	"github.com/oguiizim/finora/auth"
+	"github.com/oguiizim/finora/credit"
 	"net/http"
 	"strconv"
 	"time"
@@ -25,8 +27,21 @@ func (h *Handler) Create(c *gin.Context) {
 		c.JSON(400, gin.H{"error": e.Error()})
 		return
 	}
+	if r.CategoryID == nil || *r.CategoryID < 1 {
+		c.JSON(400, gin.H{"error": "category is required"})
+		return
+	}
+	var categoryExists int
+	if err := h.service.repository.db.QueryRow(`SELECT count(*) FROM categories WHERE id=? AND user_id=?`, *r.CategoryID, auth.UserID(c)).Scan(&categoryExists); err != nil || categoryExists != 1 {
+		c.JSON(400, gin.H{"error": "invalid category"})
+		return
+	}
 	v, e := h.service.Create(auth.UserID(c), r)
 	if e != nil {
+		if errors.Is(e, credit.ErrInsufficientLimit) {
+			c.JSON(http.StatusConflict, gin.H{"error": "O cartão não possui limite disponível suficiente para registrar a cobrança."})
+			return
+		}
 		c.JSON(400, gin.H{"error": e.Error()})
 		return
 	}
@@ -50,8 +65,21 @@ func (h *Handler) Update(c *gin.Context) {
 		c.JSON(400, gin.H{"error": e.Error()})
 		return
 	}
+	if r.CategoryID == nil || *r.CategoryID < 1 {
+		c.JSON(400, gin.H{"error": "category is required"})
+		return
+	}
+	var categoryExists int
+	if err := h.service.repository.db.QueryRow(`SELECT count(*) FROM categories WHERE id=? AND user_id=?`, *r.CategoryID, auth.UserID(c)).Scan(&categoryExists); err != nil || categoryExists != 1 {
+		c.JSON(400, gin.H{"error": "invalid category"})
+		return
+	}
 	item, e := h.service.Update(auth.UserID(c), v, r)
 	if e != nil {
+		if errors.Is(e, credit.ErrInsufficientLimit) {
+			c.JSON(http.StatusConflict, gin.H{"error": "O cartão não possui limite disponível suficiente para registrar a cobrança."})
+			return
+		}
 		status := 400
 		if e.Error() == "recurring expense not found" {
 			status = 404
@@ -67,7 +95,11 @@ func (h *Handler) Delete(c *gin.Context) {
 		return
 	}
 	if e := h.service.Delete(auth.UserID(c), v); e != nil {
-		c.JSON(404, gin.H{"error": e.Error()})
+		if e.Error() == "recurring expense not found" {
+			c.JSON(404, gin.H{"error": "Gasto recorrente não encontrado."})
+			return
+		}
+		c.JSON(500, gin.H{"error": "Não foi possível excluir o gasto recorrente. Tente novamente."})
 		return
 	}
 	c.Status(204)
@@ -121,6 +153,10 @@ func (h *Handler) Pay(c *gin.Context) {
 	}
 	err := h.service.Pay(auth.UserID(c), expenseID, request.OccurrenceDate, request.CategoryID, businessNow())
 	if err != nil {
+		if errors.Is(err, credit.ErrInsufficientLimit) || errors.Is(err, credit.ErrClosedInvoice) {
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+			return
+		}
 		switch err.Error() {
 		case "recurring expense not found":
 			c.JSON(http.StatusNotFound, gin.H{"error": "Gasto recorrente nÃ£o encontrado"})
@@ -136,4 +172,42 @@ func (h *Handler) Pay(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusCreated, gin.H{"success": true})
+}
+
+// CardBillingErrors returns unresolved automatic card charges for this user.
+func (h *Handler) CardBillingErrors(c *gin.Context) {
+	rows, err := h.service.repository.db.Query(`SELECT e.id,e.name,b.occurrence_date,b.message FROM recurring_card_billing_errors b JOIN recurring_expenses e ON e.id=b.recurring_expense_id WHERE e.user_id=? AND e.status='ACTIVE' AND e.card_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM recurring_expense_payments p WHERE p.recurring_expense_id=e.id AND p.occurrence_date=b.occurrence_date) ORDER BY b.occurrence_date`, auth.UserID(c))
+	if err != nil {
+		c.JSON(500, gin.H{"error": "Não foi possível carregar os avisos de cobrança."})
+		return
+	}
+	defer rows.Close()
+	type item struct {
+		ID      int64  `json:"id"`
+		Name    string `json:"name"`
+		Date    string `json:"date"`
+		Message string `json:"message"`
+	}
+	items := []item{}
+	for rows.Next() {
+		var v item
+		if err = rows.Scan(&v.ID, &v.Name, &v.Date, &v.Message); err != nil {
+			c.JSON(500, gin.H{"error": "Não foi possível carregar os avisos de cobrança."})
+			return
+		}
+		items = append(items, v)
+	}
+	if err = rows.Err(); err != nil {
+		c.JSON(500, gin.H{"error": "Não foi possível carregar os avisos de cobrança."})
+		return
+	}
+	c.JSON(200, gin.H{"errors": items})
+}
+
+func (h *Handler) ProcessMyCardExpenses(c *gin.Context) {
+	if err := h.service.ProcessDueCardExpensesForUser(auth.UserID(c), time.Now()); err != nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Não foi possível verificar as cobranças de cartão."})
+		return
+	}
+	c.Status(http.StatusNoContent)
 }

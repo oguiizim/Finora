@@ -6,10 +6,13 @@ import (
 	"encoding/base64"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/oguiizim/finora/auth"
 	"golang.org/x/crypto/bcrypt"
 )
+
+const RefreshTokenLifetime = 24 * time.Hour
 
 var ErrInvalidCredentials = errors.New("invalid credentials")
 
@@ -56,13 +59,30 @@ func (s *Service) Refresh(token string) (*Session, error) {
 	if token == "" {
 		return nil, ErrInvalidCredentials
 	}
-	u, err := s.repository.ByRefreshToken(hashToken(token))
+	now := time.Now()
+	oldHash := hashToken(token)
+	u, expiresAt, err := s.repository.ByRefreshToken(oldHash, now.Unix())
 	if err != nil || !u.Active {
 		return nil, ErrInvalidCredentials
 	}
-	return s.newSession(u)
+	access, err := s.tokens.NewAccessTokenUntil(u.ID, time.Unix(expiresAt, 0))
+	if err != nil {
+		return nil, err
+	}
+	refresh, err := newRefreshToken()
+	if err != nil {
+		return nil, err
+	}
+	ok, err := s.repository.RotateRefreshToken(u.ID, oldHash, hashToken(refresh), time.Now().Unix())
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, ErrInvalidCredentials
+	}
+	return &Session{User: *u, AccessToken: access, RefreshToken: refresh, RefreshExpiresAt: expiresAt}, nil
 }
-func (s *Service) Logout(userID int64) error      { return s.repository.SaveRefreshToken(userID, "") }
+func (s *Service) Logout(userID int64) error      { return s.repository.SaveRefreshToken(userID, "", 0) }
 func (s *Service) Me(userID int64) (*User, error) { return s.repository.ByID(userID) }
 func (s *Service) newSession(u *User) (*Session, error) {
 	access, err := s.tokens.NewAccessToken(u.ID)
@@ -73,10 +93,11 @@ func (s *Service) newSession(u *User) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := s.repository.SaveRefreshToken(u.ID, hashToken(refresh)); err != nil {
+	expiresAt := time.Now().Add(RefreshTokenLifetime).Unix()
+	if err = s.repository.SaveRefreshToken(u.ID, hashToken(refresh), expiresAt); err != nil {
 		return nil, err
 	}
-	return &Session{User: *u, AccessToken: access, RefreshToken: refresh}, nil
+	return &Session{User: *u, AccessToken: access, RefreshToken: refresh, RefreshExpiresAt: expiresAt}, nil
 }
 func newRefreshToken() (string, error) {
 	data := make([]byte, 32)

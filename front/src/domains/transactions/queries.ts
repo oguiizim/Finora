@@ -1,14 +1,12 @@
-import {
-  clearSession,
-  getSession,
-  saveSession,
-  type AuthSession,
-} from "#/lib/auth.ts";
+import { clearSession, saveSession, sessionGeneration, type AuthSession } from "#/lib/auth.ts";
 import { resolvePeriodRange } from "./calculations.ts";
+import { financialImpact } from "./financial-impact.ts";
 
 export interface TransactionWithCategory {
   id: string;
   type: "INCOME" | "EXPENSE";
+  status: "PENDING" | "PAID" | "CANCELLED";
+  financialRole: "NORMAL" | "CREDIT_PURCHASE" | "INVOICE_PAYMENT";
   description: string;
   amountInCents: number;
   date: string;
@@ -35,39 +33,68 @@ export interface ListTransactionsResult {
 }
 export const API = import.meta.env.VITE_API_URL ?? "http://localhost:8080/api";
 
-async function request(path: string, init: RequestInit = {}, token?: string) {
+async function request(path: string, init: RequestInit = {}) {
   const headers = new Headers(init.headers);
-  if (init.body && !headers.has("Content-Type"))
-    headers.set("Content-Type", "application/json");
-  if (token) headers.set("Authorization", `Bearer ${token}`);
-  return fetch(`${API}${path}`, { ...init, headers });
+  if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  return fetch(`${API}${path}`, { ...init, headers, credentials: "include" });
 }
-async function refreshSession(
-  session: AuthSession,
-): Promise<AuthSession | null> {
-  const response = await request("/auth/refresh", {
-    method: "POST",
-    body: JSON.stringify({ refresh_token: session.refresh_token }),
-  });
-  if (!response.ok) return null;
+let refreshInFlight: Promise<boolean> | null = null;
+async function performRefresh(generation: number): Promise<boolean> {
+  const response = await request("/auth/refresh", { method: "POST" });
+  if (response.status === 401) {
+    // A different tab may have rotated the shared refresh cookie first.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 100));
+      if (generation !== sessionGeneration()) return false;
+      const current = await request("/auth/me");
+      if (current.ok) {
+        const next = await current.json() as AuthSession;
+        if (generation !== sessionGeneration()) return false;
+        saveSession(next);
+        return true;
+      }
+      if (current.status !== 401) throw new Error("Não foi possível verificar a sessão. Tente novamente.");
+    }
+    if (generation === sessionGeneration()) clearSession();
+    return false;
+  }
+  if (!response.ok) throw new Error("Não foi possível renovar a sessão. Tente novamente.");
   const next = (await response.json()) as AuthSession;
+  if (generation !== sessionGeneration()) return false;
   saveSession(next);
-  return next;
+  return true;
 }
-export async function apiFetch<T>(
-  path: string,
-  init: RequestInit = {},
-): Promise<T> {
-  let session = getSession();
-  let response = await request(path, init, session?.access_token);
-  if (response.status === 401 && session && !path.startsWith("/auth/")) {
-    session = await refreshSession(session);
-    if (session) response = await request(path, init, session.access_token);
-    else clearSession();
+function refreshSession(): Promise<boolean> {
+  if (!refreshInFlight) {
+    const generation = sessionGeneration();
+    const run = async () => {
+      if (generation !== sessionGeneration()) return false;
+      // Another tab may already have rotated the shared cookies while we waited.
+      const current = await request("/auth/me");
+      if (current.ok) {
+        const next = await current.json() as AuthSession;
+        if (generation !== sessionGeneration()) return false;
+        saveSession(next); return true;
+      }
+      if (current.status !== 401) throw new Error("Não foi possível verificar a sessão. Tente novamente.");
+      return performRefresh(generation);
+    };
+    const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+    refreshInFlight = (locks ? locks.request("finora-refresh", run) : run()).finally(() => { refreshInFlight = null; });
+  }
+  return refreshInFlight;
+}
+
+export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  let response = await request(path, init);
+  if (response.status === 401 && !["/auth/login", "/auth/register", "/auth/refresh"].includes(path)) {
+    if (await refreshSession()) response = await request(path, init);
   }
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    throw new Error(body.error ?? "Não foi possível comunicar com a API.");
+    const error = new Error(body.error ?? "Não foi possível comunicar com a API.") as Error & { status: number };
+    error.status = response.status;
+    throw error;
   }
   return response.status === 204 ? (undefined as T) : response.json();
 }
@@ -86,6 +113,8 @@ export function mapTransaction(t: any): TransactionWithCategory {
   return {
     id: String(t.id),
     type: t.type,
+    status: t.status,
+    financialRole: t.financial_role ?? "NORMAL",
     description: t.name,
     amountInCents: t.amount,
     date: String(t.date).slice(0, 10),
@@ -143,12 +172,7 @@ export async function listTransactions({
         : a.date.localeCompare(b.date);
     return data.sortOrder === "asc" ? value : -value;
   });
-  const incomeInCents = items
-    .filter((item) => item.type === "INCOME")
-    .reduce((sum, item) => sum + item.amountInCents, 0);
-  const expenseInCents = items
-    .filter((item) => item.type === "EXPENSE")
-    .reduce((sum, item) => sum + item.amountInCents, 0);
+  const {income:incomeInCents,expense:expenseInCents,cash:balanceInCents} = items.reduce((sum,item)=>{ const v=financialImpact(item); return {income:sum.income+v.income,expense:sum.expense+v.expense,cash:sum.cash+v.cash}; },{income:0,expense:0,cash:0});
   const page = data.page ?? 1;
   const pageSize = data.all ? Math.max(items.length, 1) : (data.pageSize ?? 50);
   const start = (page - 1) * pageSize;
@@ -161,11 +185,11 @@ export async function listTransactions({
     summary: {
       incomeInCents,
       expenseInCents,
-      balanceInCents: incomeInCents - expenseInCents,
+      balanceInCents,
       balanceStatus:
-        incomeInCents === expenseInCents
+        balanceInCents === 0
           ? "ZERO"
-          : incomeInCents > expenseInCents
+          : balanceInCents > 0
             ? "POSITIVE"
             : "NEGATIVE",
     },

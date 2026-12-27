@@ -1,0 +1,22 @@
+info:
+  name: Estornar recebido
+  type: http
+  seq: 6
+
+http:
+  method: POST
+  url: "{{base_url}}/api/credit-purchase/1/refund"
+  body:
+    type: json
+    data: |-
+      {
+        "refund_date": "2026-12-15",
+        "idempotency_key": "substitua-por-chave-unica-estorno"
+      }
+  auth: none
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+

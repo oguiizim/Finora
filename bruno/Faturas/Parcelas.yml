@@ -1,0 +1,15 @@
+info:
+  name: Parcelas
+  type: http
+  seq: 9
+
+http:
+  method: GET
+  url: "{{base_url}}/api/credit-invoice/1/installments"
+  auth: none
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+

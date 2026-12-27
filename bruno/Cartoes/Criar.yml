@@ -1,0 +1,25 @@
+info:
+  name: Criar
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: "{{base_url}}/api/card/"
+  body:
+    type: json
+    data: |-
+      {
+        "name": "Nubank",
+        "credit_limit": 100000,
+        "closing_day": 12,
+        "due_day": 21
+      }
+  auth: none
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"errors"
 	"time"
+
+	"github.com/oguiizim/finora/categorymatch"
 )
 
 type Repository struct{ db *sql.DB }
@@ -24,12 +26,12 @@ func (r *Repository) Create(item Transaction) (*Transaction, error) {
 	return r.GetByID(item.UserID, id)
 }
 
-const transactionSelect = `SELECT t.id, t.user_id, t.type, t.name, t.category_id, t.amount, t.date, t.status, t.created_at, t.updated_at, c.name FROM transactions t JOIN categories c ON c.id = t.category_id AND c.user_id = t.user_id`
+var transactionSelect = `SELECT t.id, t.user_id, t.type, t.name, COALESCE(visible.id,c.id), t.amount, t.date, t.status, t.created_at, t.updated_at, COALESCE(visible.name,c.name), t.financial_role FROM transactions t JOIN categories c ON c.id = t.category_id AND c.user_id = t.user_id LEFT JOIN categories visible ON visible.id=(SELECT candidate.id FROM categories candidate WHERE c.system_key='credit' AND candidate.user_id=t.user_id AND candidate.system_key IS NULL AND ` + categorymatch.CreditNameSQL("candidate.name") + ` ORDER BY candidate.id LIMIT 1)`
 
 func scanTransaction(row interface{ Scan(...any) error }) (*Transaction, error) {
 	var item Transaction
 	var date, created, updated string
-	err := row.Scan(&item.ID, &item.UserID, &item.Type, &item.Name, &item.CategoryID, &item.Amount, &date, &item.Status, &created, &updated, &item.CategoryName)
+	err := row.Scan(&item.ID, &item.UserID, &item.Type, &item.Name, &item.CategoryID, &item.Amount, &date, &item.Status, &created, &updated, &item.CategoryName, &item.FinancialRole)
 	if err != nil {
 		return nil, err
 	}
@@ -72,7 +74,7 @@ func (r *Repository) GetByID(userID, id int64) (*Transaction, error) {
 	return item, err
 }
 func (r *Repository) Update(item Transaction) (*Transaction, error) {
-	result, err := r.db.Exec(`UPDATE transactions SET type = ?, name = ?, category_id = ?, amount = ?, date = ?, status = ?, updated_at = ? WHERE id = ? AND user_id = ? AND EXISTS (SELECT 1 FROM categories WHERE id = ? AND user_id = ?)`, item.Type, item.Name, item.CategoryID, item.Amount, item.Date.Format("2006-01-02"), item.Status, item.UpdatedAt.Format("2006-01-02 15:04:05"), item.ID, item.UserID, item.CategoryID, item.UserID)
+	result, err := r.db.Exec(`UPDATE transactions SET type = ?, name = ?, category_id = ?, amount = ?, date = ?, status = ?, updated_at = ? WHERE id = ? AND user_id = ? AND financial_role = 'NORMAL' AND EXISTS (SELECT 1 FROM categories WHERE id = ? AND user_id = ?)`, item.Type, item.Name, item.CategoryID, item.Amount, item.Date.Format("2006-01-02"), item.Status, item.UpdatedAt.Format("2006-01-02 15:04:05"), item.ID, item.UserID, item.CategoryID, item.UserID)
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +88,7 @@ func (r *Repository) Update(item Transaction) (*Transaction, error) {
 	return r.GetByID(item.UserID, item.ID)
 }
 func (r *Repository) Delete(userID, id int64) error {
-	result, err := r.db.Exec(`DELETE FROM transactions WHERE id = ? AND user_id = ?`, id, userID)
+	result, err := r.db.Exec(`DELETE FROM transactions WHERE id = ? AND user_id = ? AND financial_role = 'NORMAL'`, id, userID)
 	if err != nil {
 		return err
 	}
@@ -101,10 +103,9 @@ func (r *Repository) Delete(userID, id int64) error {
 }
 func (r *Repository) Summary(userID int64) (*Summary, error) {
 	var summary Summary
-	err := r.db.QueryRow(`SELECT COALESCE(SUM(CASE WHEN type = 'INCOME' AND status = 'PAID' THEN amount ELSE 0 END), 0), COALESCE(SUM(CASE WHEN type = 'EXPENSE' AND status = 'PAID' THEN amount ELSE 0 END), 0) FROM transactions WHERE user_id = ?`, userID).Scan(&summary.Income, &summary.Expense)
+	err := r.db.QueryRow(`SELECT COALESCE(SUM(CASE WHEN type = 'INCOME' AND status = 'PAID' AND financial_role = 'NORMAL' THEN amount ELSE 0 END), 0), COALESCE(SUM(CASE WHEN status = 'PAID' AND type = 'EXPENSE' AND financial_role IN ('NORMAL','INVOICE_PAYMENT') THEN amount WHEN status = 'PAID' AND type = 'INCOME' AND financial_role = 'INVOICE_PAYMENT' THEN -amount ELSE 0 END), 0), COALESCE(SUM(CASE WHEN status = 'PAID' AND type = 'INCOME' AND financial_role IN ('NORMAL','CREDIT_PURCHASE','INVOICE_PAYMENT') THEN amount WHEN status = 'PAID' AND type = 'EXPENSE' AND financial_role IN ('NORMAL','INVOICE_PAYMENT') THEN -amount ELSE 0 END), 0) FROM transactions WHERE user_id = ?`, userID).Scan(&summary.Income, &summary.Expense, &summary.Balance)
 	if err != nil {
 		return nil, err
 	}
-	summary.Balance = summary.Income - summary.Expense
 	return &summary, nil
 }

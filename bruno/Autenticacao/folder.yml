@@ -1,0 +1,8 @@
+info:
+  name: Autenticacao
+  type: folder
+  seq: 2
+
+request:
+  auth: inherit
+

@@ -218,14 +218,27 @@
   background: rgb(5 150 105);
   box-shadow: inset 0 0 0 3px white;
 }
-.finora-form .recurring-amount-input {
+.finora-form input.recurring-amount-input,
+.dark .finora-form input.recurring-amount-input,
+.finora-form input.credit-amount-input,
+.dark .finora-form input.credit-amount-input {
   min-height: 0;
   border: 0;
   background: transparent;
   box-shadow: none;
 }
-.finora-form .recurring-amount-input:hover,
-.finora-form .recurring-amount-input:focus {
+.finora-form input.recurring-amount-input:hover,
+.finora-form input.recurring-amount-input:focus,
+.dark .finora-form input.recurring-amount-input:hover,
+.dark .finora-form input.recurring-amount-input:focus {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.finora-form input.credit-amount-input:hover,
+.finora-form input.credit-amount-input:focus,
+.dark .finora-form input.credit-amount-input:hover,
+.dark .finora-form input.credit-amount-input:focus {
   border: 0;
   background: transparent;
   box-shadow: none;

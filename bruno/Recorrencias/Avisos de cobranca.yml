@@ -1,0 +1,14 @@
+info:
+  name: Avisos de cobrança no cartão
+  type: http
+  seq: 11
+
+http:
+  method: GET
+  url: "{{base_url}}/api/recurring-expense/card-errors"
+  auth: none
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

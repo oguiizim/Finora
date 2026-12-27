@@ -17,17 +17,18 @@ const (
 )
 
 type Transaction struct {
-	ID           int64             `json:"id"`
-	UserID       int64             `json:"-"`
-	Type         TransactionType   `json:"type"`
-	Name         string            `json:"name"`
-	CategoryID   int64             `json:"category_id"`
-	Amount       int64             `json:"amount"`
-	Date         time.Time         `json:"date"`
-	Status       TransactionStatus `json:"status"`
-	CreatedAt    time.Time         `json:"created_at"`
-	UpdatedAt    time.Time         `json:"updated_at"`
-	CategoryName string            `json:"category_name,omitempty"`
+	ID            int64             `json:"id"`
+	UserID        int64             `json:"-"`
+	Type          TransactionType   `json:"type"`
+	Name          string            `json:"name"`
+	CategoryID    int64             `json:"category_id"`
+	Amount        int64             `json:"amount"`
+	Date          time.Time         `json:"date"`
+	Status        TransactionStatus `json:"status"`
+	FinancialRole string            `json:"financial_role"`
+	CreatedAt     time.Time         `json:"created_at"`
+	UpdatedAt     time.Time         `json:"updated_at"`
+	CategoryName  string            `json:"category_name,omitempty"`
 }
 
 type CreateTransaction struct {

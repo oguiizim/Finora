@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-const accessTokenLifetime = 15 * time.Minute
+const AccessTokenLifetime = 15 * time.Minute
 
 type Claims struct {
 	UserID  int64  `json:"sub"`
@@ -29,7 +29,16 @@ func NewTokenManager(secret string) (*TokenManager, error) {
 }
 
 func (m *TokenManager) NewAccessToken(userID int64) (string, error) {
-	return m.sign(Claims{UserID: userID, Type: "access", Expires: time.Now().Add(accessTokenLifetime).Unix()})
+	return m.sign(Claims{UserID: userID, Type: "access", Expires: time.Now().Add(AccessTokenLifetime).Unix()})
+}
+
+// NewAccessTokenUntil prevents an access token from outliving the session.
+func (m *TokenManager) NewAccessTokenUntil(userID int64, deadline time.Time) (string, error) {
+	expires := time.Now().Add(AccessTokenLifetime)
+	if deadline.Before(expires) {
+		expires = deadline
+	}
+	return m.sign(Claims{UserID: userID, Type: "access", Expires: expires.Unix()})
 }
 
 func (m *TokenManager) ValidateAccessToken(token string) (int64, error) {
