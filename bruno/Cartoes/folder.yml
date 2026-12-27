@@ -1,0 +1,8 @@
+info:
+  name: Cartoes
+  type: folder
+  seq: 6
+
+request:
+  auth: inherit
+

@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"errors"
 	"time"
+
+	"github.com/oguiizim/finora/categorymatch"
 )
 
 type Repository struct{ db *sql.DB }
@@ -14,7 +16,7 @@ func (r *Repository) Create(category Category) error {
 	return err
 }
 func (r *Repository) Edit(category Category) (*Category, error) {
-	result, err := r.db.Exec(`UPDATE categories SET name = ? WHERE id = ? AND user_id = ?`, category.Name, category.ID, category.UserID)
+	result, err := r.db.Exec(`UPDATE categories SET name = ? WHERE id = ? AND user_id = ? AND system_key IS NULL`, category.Name, category.ID, category.UserID)
 	if err != nil {
 		return nil, err
 	}
@@ -35,7 +37,7 @@ func (r *Repository) Delete(userID, id int64) error {
 	if count > 0 {
 		return errors.New("category has transactions")
 	}
-	result, err := r.db.Exec(`DELETE FROM categories WHERE id = ? AND user_id = ?`, id, userID)
+	result, err := r.db.Exec(`DELETE FROM categories WHERE id = ? AND user_id = ? AND system_key IS NULL`, id, userID)
 	if err != nil {
 		return err
 	}
@@ -49,7 +51,7 @@ func (r *Repository) Delete(userID, id int64) error {
 	return nil
 }
 func (r *Repository) GetAll(userID int64) (*[]Category, error) {
-	rows, err := r.db.Query(`SELECT id, user_id, name, created_at FROM categories WHERE user_id = ?`, userID)
+	rows, err := r.db.Query(`SELECT c.id, c.user_id, c.name, c.created_at FROM categories c WHERE c.user_id = ? AND (c.system_key IS NULL OR (c.system_key='credit' AND NOT EXISTS (SELECT 1 FROM categories candidate WHERE candidate.user_id=c.user_id AND candidate.system_key IS NULL AND `+categorymatch.CreditNameSQL("candidate.name")+`)))`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +75,7 @@ func (r *Repository) GetAll(userID int64) (*[]Category, error) {
 func (r *Repository) GetById(userID, id int64) (*Category, error) {
 	var item Category
 	var created string
-	err := r.db.QueryRow(`SELECT id, user_id, name, created_at FROM categories WHERE id = ? AND user_id = ?`, id, userID).Scan(&item.ID, &item.UserID, &item.Name, &created)
+	err := r.db.QueryRow(`SELECT c.id,c.user_id,c.name,c.created_at FROM categories c WHERE c.id=? AND c.user_id=? AND (c.system_key IS NULL OR (c.system_key='credit' AND NOT EXISTS (SELECT 1 FROM categories candidate WHERE candidate.user_id=c.user_id AND candidate.system_key IS NULL AND `+categorymatch.CreditNameSQL("candidate.name")+`)))`, id, userID).Scan(&item.ID, &item.UserID, &item.Name, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, errors.New("category not found")
 	}

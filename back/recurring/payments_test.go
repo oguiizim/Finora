@@ -15,7 +15,10 @@ func paymentSetup(t *testing.T) (*sql.DB, *Service) {
 	}
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { db.Close() })
-	for _, q := range []string{`CREATE TABLE categories (id INTEGER PRIMARY KEY,user_id INTEGER)`, `CREATE TABLE transactions (id INTEGER PRIMARY KEY,type TEXT,name TEXT,category_id INTEGER,user_id INTEGER,amount INTEGER,date TEXT,status TEXT)`, `CREATE TABLE recurring_expenses (id INTEGER PRIMARY KEY,user_id INTEGER,name TEXT,amount INTEGER,category_id INTEGER,frequency TEXT,start_date TEXT,end_date TEXT,status TEXT,created_at TEXT DEFAULT '2026-01-01 00:00:00',updated_at TEXT DEFAULT '2026-01-01 00:00:00',installments INTEGER,paid_installments INTEGER NOT NULL DEFAULT 0)`, `CREATE TABLE recurring_expense_payments (id INTEGER PRIMARY KEY,recurring_expense_id INTEGER,transaction_id INTEGER,occurrence_date TEXT,paid_at TEXT,UNIQUE(recurring_expense_id,occurrence_date))`, `INSERT INTO categories VALUES(1,1)`, `INSERT INTO recurring_expenses(id,user_id,name,amount,category_id,frequency,start_date,status) VALUES(1,1,'Conta',100,1,'WEEKLY','2026-05-01','ACTIVE')`} {
+	if _, err = db.Exec(`CREATE TABLE credit_cards (id INTEGER PRIMARY KEY, user_id INTEGER, is_active INTEGER)`); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{`CREATE TABLE categories (id INTEGER PRIMARY KEY,user_id INTEGER)`, `CREATE TABLE transactions (id INTEGER PRIMARY KEY,type TEXT,name TEXT,category_id INTEGER,user_id INTEGER,amount INTEGER,date TEXT,status TEXT,financial_role TEXT DEFAULT 'NORMAL')`, `CREATE TABLE recurring_expenses (id INTEGER PRIMARY KEY,user_id INTEGER,name TEXT,amount INTEGER,category_id INTEGER,frequency TEXT,start_date TEXT,end_date TEXT,status TEXT,created_at TEXT DEFAULT '2026-01-01 00:00:00',updated_at TEXT DEFAULT '2026-01-01 00:00:00',installments INTEGER,paid_installments INTEGER NOT NULL DEFAULT 0,card_id INTEGER)`, `CREATE TABLE recurring_expense_payments (id INTEGER PRIMARY KEY,recurring_expense_id INTEGER,transaction_id INTEGER,credit_purchase_id INTEGER,occurrence_date TEXT,paid_at TEXT,UNIQUE(recurring_expense_id,occurrence_date))`, `INSERT INTO categories VALUES(1,1)`, `INSERT INTO recurring_expenses(id,user_id,name,amount,category_id,frequency,start_date,status) VALUES(1,1,'Conta',100,1,'WEEKLY','2026-05-01','ACTIVE')`} {
 		if _, err = db.Exec(q); err != nil {
 			t.Fatal(err)
 		}

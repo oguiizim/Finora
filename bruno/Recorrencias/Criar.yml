@@ -1,0 +1,29 @@
+info:
+  name: Criar
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: "{{base_url}}/api/recurring-expense/"
+  body:
+    type: json
+    data: |-
+      {
+        "name": "Mensalidade",
+        "amount": 5000,
+        "category_id": 1,
+        "installments": null,
+        "paid_installments": 0,
+        "frequency": "MONTHLY",
+        "start_date": "2026-01-01T00:00:00Z",
+        "end_date": null,
+        "status": "ACTIVE"
+      }
+  auth: none
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+

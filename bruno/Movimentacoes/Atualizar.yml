@@ -1,0 +1,26 @@
+info:
+  name: Atualizar
+  type: http
+  seq: 5
+
+http:
+  method: PUT
+  url: "{{base_url}}/api/transaction/1"
+  body:
+    type: json
+    data: |-
+      {
+        "type": "EXPENSE",
+        "name": "Mercado atualizado",
+        "category_id": 1,
+        "amount": 3000,
+        "date": "2026-01-15T12:00:00Z",
+        "status": "PAID"
+      }
+  auth: none
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+

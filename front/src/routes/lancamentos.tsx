@@ -265,6 +265,8 @@ function Page() {
                 >
                   <td className="p-4 font-medium whitespace-nowrap">
                     {tx.description}
+                    {tx.financialRole !== "NORMAL" && <span className="ml-2 text-xs font-normal text-slate-500">{tx.financialRole === "INVOICE_PAYMENT" ? "Pagamento de fatura" : tx.type === "INCOME" ? "Estorno recebido" : "Compra no cartão"}</span>}
+                    {tx.status === "CANCELLED" && <span className="ml-2 text-xs font-normal text-slate-500">Cancelado</span>}
                   </td>
                   <td className="whitespace-nowrap">{tx.categoryName}</td>
                   <td className="font-mono-tabular text-xs text-slate-500 whitespace-nowrap">
@@ -281,7 +283,7 @@ function Page() {
                     {compactCurrency(tx.amountInCents)}
                   </td>
                   <td className="p-2 pr-4 text-right">
-                    <div className="inline-flex gap-1">
+                    {tx.financialRole === "NORMAL" ? <div className="inline-flex gap-1">
                       <button
                         type="button"
                         onClick={() => openQuickTransaction(tx.type, tx)}
@@ -300,7 +302,7 @@ function Page() {
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
-                    </div>
+                    </div> : <span className="text-xs text-slate-500">Gerenciar em Cartões</span>}
                   </td>
                 </tr>
               ))}

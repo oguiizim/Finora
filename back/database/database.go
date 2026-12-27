@@ -7,6 +7,9 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/joho/godotenv"
@@ -64,7 +67,11 @@ func GetDatabaseConfigFor(target string) (dsn, driver string, err error) {
 		if name == "" {
 			name = "local.db"
 		}
-		return "file:" + name, "sqlite", nil
+		separator := "?"
+		if strings.Contains(name, "?") {
+			separator = "&"
+		}
+		return "file:" + name + separator + "_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)", "sqlite", nil
 	}
 	prefix := ""
 	switch target {
@@ -103,7 +110,7 @@ func OpenTarget(target string) (*sql.DB, error) {
 // Kept as compatibility helpers for callers that need an explicit target.
 func NewCloudConnection() (*sql.DB, error) { db, _, err := New(); return db, err }
 func NewLocalConnection() (*sql.DB, error) {
-	db, err := sql.Open("sqlite", "file:local.db")
+	db, err := sql.Open("sqlite", "file:local.db?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
 	if err != nil {
 		return nil, err
 	}
@@ -140,6 +147,24 @@ func ExecMigrations(db *sql.DB, name string) error {
 	if err != nil {
 		return fmt.Errorf("read migrations directory: %w", err)
 	}
+	// Migration names start with a numeric sequence; lexicographic order would
+	// apply 10 before 2 on a newly created database.
+	sort.SliceStable(files, func(i, j int) bool {
+		sequence := func(name string) (int64, bool) {
+			prefix, _, ok := strings.Cut(name, "_")
+			n, err := strconv.ParseInt(prefix, 10, 64)
+			return n, ok && err == nil && n >= 0
+		}
+		a, aok := sequence(files[i].Name())
+		b, bok := sequence(files[j].Name())
+		if aok != bok {
+			return aok
+		}
+		if aok && a != b {
+			return a < b
+		}
+		return files[i].Name() < files[j].Name()
+	})
 	for _, file := range files {
 		if file.IsDir() || filepath.Ext(file.Name()) != ".sql" {
 			continue

@@ -390,6 +390,7 @@ function Page() {
           </article>
         ))}
       </div>
+      <p className="text-xs text-slate-500">Faturas pendentes do mês atual e anteriores são consideradas no primeiro mês da projeção.</p>
       <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white dark:border-zinc-800 dark:bg-[#12141a]">
         <table className="w-full text-sm">
           <thead className="dark:bg-zinc-900 text-left text-xs text-slate-500">
@@ -397,6 +398,7 @@ function Page() {
               <th className="px-5 py-3">Mês</th>
               <th className="px-5 py-3 text-right">Média de receitas</th>
               <th className="px-5 py-3 text-right">Recorrentes</th>
+              <th className="px-5 py-3 text-right">Faturas pendentes</th>
               <th className="px-5 py-3 text-right">Restante estimado</th>
             </tr>
           </thead>
@@ -415,6 +417,7 @@ function Page() {
                 <td className="px-5 py-4 text-right tabular-nums">
                   {formatCurrencyFromCents(month.recurring_total)}
                 </td>
+                <td className="px-5 py-4 text-right tabular-nums">{formatCurrencyFromCents(month.invoice_total ?? 0)}</td>
                 <td
                   className={`px-5 py-4 text-right font-semibold tabular-nums ${month.remaining_after_recurring < 0 ? "text-red-600" : "text-emerald-700 dark:text-emerald-400"}`}
                 >

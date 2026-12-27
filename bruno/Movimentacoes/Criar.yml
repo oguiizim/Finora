@@ -1,0 +1,26 @@
+info:
+  name: Criar
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: "{{base_url}}/api/transaction/"
+  body:
+    type: json
+    data: |-
+      {
+        "type": "EXPENSE",
+        "name": "Mercado",
+        "category_id": 1,
+        "amount": 2500,
+        "date": "2026-01-15T12:00:00Z",
+        "status": "PAID"
+      }
+  auth: none
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+

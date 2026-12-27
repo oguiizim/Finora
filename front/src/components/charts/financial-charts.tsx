@@ -446,7 +446,7 @@ export function CategoryWeeklyBreakdownSection({
           <h3 className="text-base font-semibold text-slate-900 dark:text-white">Gastos de {categoryName}</h3>
           <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">Cada fatia representa a semana iniciada no dia indicado</p>
         </div>
-        <span className="text-xs font-mono-tabular font-semibold text-slate-900 dark:text-zinc-100">Gasto total: {formatCurrencyFromCents(totalExpenseInCents)}</span>
+        <div className="text-right"><span className="text-xs font-mono-tabular font-semibold text-slate-900 dark:text-zinc-100">Gasto total: {formatCurrencyFromCents(totalExpenseInCents)}</span>{analysis.invoicePaymentsInCents !== 0 && <p className="mt-1 text-xs text-slate-500">Pagamentos de fatura: <span className="font-mono-tabular">{formatCurrencyFromCents(analysis.invoicePaymentsInCents)}</span> {analysis.invoicePaymentsExcluded ? '(separados do total)' : '(incluídos no total)'}</p>}</div>
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
         <div className="lg:col-span-4 h-52 relative z-20 flex items-center justify-center">

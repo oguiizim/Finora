@@ -1,0 +1,17 @@
+info:
+  name: Excluir pagamento
+  type: http
+  seq: 15
+
+http:
+  method: DELETE
+  url: "{{base_url}}/api/credit-payment/1"
+  headers:
+    - name: Idempotency-Key
+      value: substitua-por-chave-unica-exclusao
+  auth: none
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

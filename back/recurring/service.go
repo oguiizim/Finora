@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	"github.com/oguiizim/finora/credit"
 )
 
 type Service struct{ repository *Repository }
@@ -37,7 +39,7 @@ func validate(e Expense) error {
 	return nil
 }
 func (s *Service) Create(user int64, data UpsertExpense) (*Expense, error) {
-	e := Expense{UserID: user, Name: strings.TrimSpace(data.Name), Amount: data.Amount, CategoryID: data.CategoryID, Installments: data.Installments, PaidInstallments: data.PaidInstallments, Frequency: data.Frequency, StartDate: data.StartDate, EndDate: data.EndDate, Status: data.Status}
+	e := Expense{UserID: user, Name: strings.TrimSpace(data.Name), Amount: data.Amount, CategoryID: data.CategoryID, CardID: data.CardID, Installments: data.Installments, PaidInstallments: data.PaidInstallments, Frequency: data.Frequency, StartDate: data.StartDate, EndDate: data.EndDate, Status: data.Status}
 	if e.Status == "" {
 		e.Status = Active
 	}
@@ -48,7 +50,7 @@ func (s *Service) Create(user int64, data UpsertExpense) (*Expense, error) {
 }
 func (s *Service) List(user int64) ([]Expense, error) { return s.repository.List(user) }
 func (s *Service) Update(user, id int64, data UpsertExpense) (*Expense, error) {
-	e := Expense{ID: id, UserID: user, Name: strings.TrimSpace(data.Name), Amount: data.Amount, CategoryID: data.CategoryID, Installments: data.Installments, PaidInstallments: data.PaidInstallments, Frequency: data.Frequency, StartDate: data.StartDate, EndDate: data.EndDate, Status: data.Status}
+	e := Expense{ID: id, UserID: user, Name: strings.TrimSpace(data.Name), Amount: data.Amount, CategoryID: data.CategoryID, CardID: data.CardID, Installments: data.Installments, PaidInstallments: data.PaidInstallments, Frequency: data.Frequency, StartDate: data.StartDate, EndDate: data.EndDate, Status: data.Status}
 	if err := validate(e); err != nil {
 		return nil, err
 	}
@@ -80,7 +82,7 @@ func (s *Service) projection(user int64, count int, now time.Time, simulated *Ex
 	// Use the last three complete months; the current partial month is excluded.
 	historyStart := today.AddDate(0, -3, 0)
 	// Re-read transaction values grouped by month is intentionally performed in repository query below.
-	rows, err := s.repository.db.Query(`SELECT substr(date,1,7), COALESCE(SUM(amount),0) FROM transactions WHERE user_id=? AND type='INCOME' AND status='PAID' AND date>=? AND date<? GROUP BY substr(date,1,7)`, user, historyStart.Format("2006-01-02"), today.Format("2006-01-02"))
+	rows, err := s.repository.db.Query(`SELECT substr(date,1,7), COALESCE(SUM(amount),0) FROM transactions WHERE user_id=? AND type='INCOME' AND status='PAID' AND financial_role='NORMAL' AND date>=? AND date<? GROUP BY substr(date,1,7)`, user, historyStart.Format("2006-01-02"), today.Format("2006-01-02"))
 	if err != nil {
 		return nil, err
 	}
@@ -117,33 +119,83 @@ func (s *Service) projection(user int64, count int, now time.Time, simulated *Ex
 		expenses = append(expenses, *simulated)
 	}
 	p := &Projection{MonthlyIncomeAverage: avg, HistoricalAverage: avg, MonthsUsed: used, HasIncomeHistory: used > 0, HasExpenseHistory: used > 0, ActiveRecurringCount: active, Months: make([]ProjectionMonth, 0, count)}
-	remaining := make(map[int64]int)
+	invoiceTotals := map[string]int64{}
+	invoiceRows, err := s.repository.db.Query(`SELECT substr(i.due_date,1,7), COALESCE(SUM(x.amount),0)-COALESCE((SELECT SUM(amount) FROM credit_effective_payments p WHERE p.invoice_id=i.id),0)+COALESCE((SELECT SUM(amount) FROM credit_refund_allocations r WHERE r.invoice_id=i.id),0) FROM credit_invoices i LEFT JOIN credit_installments x ON x.invoice_id=i.id AND x.status!='CANCELED' WHERE i.user_id=? GROUP BY i.id`, user)
+	if err != nil {
+		return nil, err
+	}
+	for invoiceRows.Next() {
+		var month string
+		var balance int64
+		if err = invoiceRows.Scan(&month, &balance); err != nil {
+			invoiceRows.Close()
+			return nil, err
+		}
+		if balance > 0 {
+			if month <= today.Format("2006-01") {
+				month = today.AddDate(0, 1, 0).Format("2006-01")
+			}
+			invoiceTotals[month] += balance
+		}
+	}
+	if err = invoiceRows.Err(); err != nil {
+		invoiceRows.Close()
+		return nil, err
+	}
+	invoiceRows.Close()
+	projected := map[string][]Occurrence{}
+	end := today.AddDate(0, count+1, 0)
 	for _, e := range expenses {
+		if e.Status != Active {
+			continue
+		}
+		remaining := -1
 		if e.Installments != nil {
-			remaining[e.ID] = *e.Installments - e.PaidInstallments
+			remaining = *e.Installments - e.PaidInstallments
+		}
+		var closingDay, dueDay int
+		if e.CardID != nil {
+			if err := s.repository.db.QueryRow(`SELECT closing_day,due_day FROM credit_cards WHERE id=? AND user_id=?`, *e.CardID, user).Scan(&closingDay, &dueDay); err != nil {
+				return nil, err
+			}
+		}
+		for _, d := range occurrences(e, today, end) {
+			var recorded int
+			if err := s.repository.db.QueryRow(`SELECT count(*) FROM recurring_expense_payments WHERE recurring_expense_id=? AND occurrence_date=?`, e.ID, d.Format("2006-01-02")).Scan(&recorded); err != nil {
+				return nil, err
+			}
+			if recorded > 0 {
+				continue
+			}
+			if remaining == 0 {
+				break
+			}
+			if remaining > 0 {
+				remaining--
+			}
+			due := d
+			if e.CardID != nil {
+				_, due, err = credit.Cycle(d, closingDay, dueDay, 0)
+				if err != nil {
+					return nil, err
+				}
+			}
+			key := due.Format("2006-01")
+			projected[key] = append(projected[key], Occurrence{e.ID, e.Name, e.Amount, due.Format("2006-01-02")})
 		}
 	}
 	for i := 1; i <= count; i++ {
 		month := today.AddDate(0, i, 0)
-		next := month.AddDate(0, 1, 0)
-		occ := []Occurrence{}
-		total := int64(0)
-		for _, e := range expenses {
-			if e.Status != Active {
-				continue
-			}
-			for _, d := range occurrences(e, month, next) {
-				if e.Installments != nil {
-					if remaining[e.ID] <= 0 {
-						break
-					}
-					remaining[e.ID]--
-				}
-				occ = append(occ, Occurrence{e.ID, e.Name, e.Amount, d.Format("2006-01-02")})
-				total += e.Amount
-			}
+		key := month.Format("2006-01")
+		occ := projected[key]
+		if occ == nil {
+			occ = []Occurrence{}
 		}
-		p.Months = append(p.Months, ProjectionMonth{Month: month.Format("2006-01"), MonthlyIncomeAverage: avg, HistoricalAverage: avg, RecurringTotal: total, RemainingAfterRecurring: avg - total, Occurrences: occ})
+		var total int64
+		for _, item := range occ {
+			total += item.Amount
+		}
+		p.Months = append(p.Months, ProjectionMonth{Month: key, MonthlyIncomeAverage: avg, HistoricalAverage: avg, InvoiceTotal: invoiceTotals[key], RecurringTotal: total, RemainingAfterRecurring: avg - total - invoiceTotals[key], Occurrences: occ})
 	}
 	return p, nil
 }
@@ -165,18 +217,7 @@ func occurrences(e Expense, from, to time.Time) []time.Time {
 }
 
 func occurrenceAt(start time.Time, frequency Frequency, index int) time.Time {
-	switch frequency {
-	case Weekly:
-		return start.AddDate(0, 0, 7*index)
-	case Monthly:
-		return addMonthsClamped(start, index)
-	case Quarterly:
-		return addMonthsClamped(start, 3*index)
-	case Semiannual:
-		return addMonthsClamped(start, 6*index)
-	default:
-		return addMonthsClamped(start, 12*index)
-	}
+	return credit.OccurrenceAt(start, string(frequency), index)
 }
 func next(d time.Time, f Frequency) time.Time {
 	switch f {

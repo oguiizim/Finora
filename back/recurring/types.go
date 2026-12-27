@@ -21,6 +21,7 @@ type Expense struct {
 	Name             string     `json:"name"`
 	Amount           int64      `json:"amount"`
 	CategoryID       *int64     `json:"category_id,omitempty"`
+	CardID           *int64     `json:"card_id,omitempty"`
 	Installments     *int       `json:"installments,omitempty"`
 	PaidInstallments int        `json:"paid_installments"`
 	Frequency        Frequency  `json:"frequency"`
@@ -34,6 +35,7 @@ type UpsertExpense struct {
 	Name             string     `json:"name"`
 	Amount           int64      `json:"amount"`
 	CategoryID       *int64     `json:"category_id"`
+	CardID           *int64     `json:"card_id"`
 	Installments     *int       `json:"installments"`
 	PaidInstallments int        `json:"paid_installments"`
 	Frequency        Frequency  `json:"frequency"`
@@ -51,6 +53,7 @@ type ProjectionMonth struct {
 	Month                   string       `json:"month"`
 	MonthlyIncomeAverage    int64        `json:"monthly_income_average"`
 	HistoricalAverage       int64        `json:"historical_average"` // Compatibility alias for older clients.
+	InvoiceTotal            int64        `json:"invoice_total"`
 	RecurringTotal          int64        `json:"recurring_total"`
 	RemainingAfterRecurring int64        `json:"remaining_after_recurring"`
 	Occurrences             []Occurrence `json:"occurrences"`

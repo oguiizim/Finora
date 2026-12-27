@@ -1,0 +1,21 @@
+info:
+  name: Criar
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: "{{base_url}}/api/category/"
+  body:
+    type: json
+    data: |-
+      {
+        "name": "Alimentação"
+      }
+  auth: none
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+

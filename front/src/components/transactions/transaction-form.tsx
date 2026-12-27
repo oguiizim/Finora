@@ -2,10 +2,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDownRight, ArrowUpRight, Check, ChevronDown, Loader2 } from 'lucide-react';
 import type React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { CardSelect } from '#/components/ui/card-select.tsx';
 import { CategoryIcon } from '#/components/ui/category-icon.tsx';
 import { useAppUI } from '#/components/ui/theme-provider.tsx';
 import { seedDefaultCategories } from '#/domains/categories/mutations.ts';
 import { listCategories } from '#/domains/categories/queries.ts';
+import { listCards, savePurchase } from '#/domains/credit/api.ts';
 import {
   createTransaction,
   updateTransaction,
@@ -91,6 +93,9 @@ export function TransactionForm({
   );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isCategoryMenuOpen, setIsCategoryMenuOpen] = useState(false);
+  const [cardId, setCardId] = useState('');
+  const [installments, setInstallments] = useState('1');
+  const cardsQuery = useQuery({ queryKey: ['cards'], queryFn: listCards, enabled: type === 'EXPENSE' && !editingTransaction });
 
   const { data: allCategories = [], isLoading: isLoadingCategories } = useQuery({
     queryKey: ['categories', { includeArchived: true }],
@@ -173,12 +178,18 @@ export function TransactionForm({
       if (!description.trim() || description.trim().length < 2) {
         throw new Error('Informe uma descrição curta (ex: Almoço, Uber, Mercado).');
       }
-      if (type === 'EXPENSE' && !categoryId) {
-        throw new Error('Selecione uma categoria para a despesa.');
+      if (!categoryId) {
+        throw new Error('Selecione uma categoria.');
       }
       const normalizedDate = parseBrazilianDate(dateInput);
       if (!normalizedDate) {
         throw new Error('Informe uma data válida no formato DD/MM/AAAA.');
+      }
+
+      if (!editingTransaction && type === 'EXPENSE' && cardId) {
+        const count=Number(installments);
+        if (!Number.isInteger(count) || count < 1 || count > 10000 || count > parsedCents) throw new Error('Informe uma quantidade de parcelas válida.');
+        return savePurchase(Number(cardId), { description: description.trim(), total_amount: parsedCents, installments: count, purchase_date: normalizedDate, category_id: categoryId ? Number(categoryId) : null });
       }
 
       if (editingTransaction) {
@@ -209,6 +220,8 @@ export function TransactionForm({
         queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
         queryClient.invalidateQueries({ queryKey: ['transactions'] }),
         queryClient.invalidateQueries({ queryKey: ['categories'] }),
+        queryClient.invalidateQueries({ queryKey: ['credit'] }),
+        queryClient.invalidateQueries({ queryKey: ['cards'] }),
       ]);
 
       showToast(
@@ -332,7 +345,7 @@ export function TransactionForm({
             value={amountRaw}
             onChange={(e) => setAmountRaw(e.target.value)}
             required
-            className="w-full bg-transparent text-3xl font-bold font-mono-tabular text-slate-900 dark:text-white placeholder:text-slate-300 dark:placeholder:text-zinc-700 focus:outline-none"
+            className="recurring-amount-input w-full bg-transparent text-3xl font-bold font-mono-tabular text-slate-900 dark:text-white placeholder:text-slate-300 dark:placeholder:text-zinc-700 focus:outline-none"
           />
         </div>
 
@@ -434,11 +447,6 @@ export function TransactionForm({
             </button>
             {isCategoryMenuOpen && (
               <div id="transaction-form-category-options" role="listbox" aria-label="Categoria da transação" className="absolute bottom-full z-30 mb-2 max-h-64 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-zinc-700 dark:bg-[#181a20]">
-                {type === 'INCOME' && (
-                  <button type="button" role="option" aria-selected={!categoryId} onClick={() => { setCategoryId(''); setIsCategoryMenuOpen(false); }} className={`flex min-h-10 w-full items-center rounded-lg px-2.5 text-left text-sm transition-colors ${!categoryId ? 'bg-emerald-50 font-semibold text-emerald-800 dark:bg-amber-400/10 dark:text-amber-300' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white'}`}>
-                    Sem categoria
-                  </button>
-                )}
                 {availableCategories.map((cat) => {
                   const isSelected = categoryId === cat.id;
                   return (
@@ -458,6 +466,12 @@ export function TransactionForm({
       </div>
 
       {/* Date */}
+      {type === 'EXPENSE' && !editingTransaction && <div className="space-y-2">
+        <label htmlFor="tx-card" className="block text-xs font-medium text-slate-700 dark:text-zinc-300">Cartão de crédito <span className="font-normal text-slate-500">(opcional)</span></label>
+        <CardSelect value={cardId} onChange={setCardId} cards={cardsQuery.data?.filter(card => card.is_active) ?? []} disabled={cardsQuery.isLoading || cardsQuery.isError} />
+        {cardsQuery.isError && <p role="alert" className="text-xs text-red-600">Não foi possível carregar os cartões.</p>}
+        <div className={`grid transition-[grid-template-rows,opacity] duration-200 motion-reduce:transition-none ${cardId ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}><div className="overflow-hidden"><label htmlFor="tx-installments" className="mt-2 block text-xs font-medium">Parcelas</label><input id="tx-installments" type="number" min="1" max="10000" required={!!cardId} disabled={!cardId} value={installments} onChange={e=>setInstallments(e.target.value)} className="mt-1.5 min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-sm dark:border-zinc-800 dark:bg-zinc-900"/></div></div>
+      </div>}
       <div className="grid grid-cols-1 gap-3">
         <div>
           <div className="flex items-center justify-between mb-1.5">

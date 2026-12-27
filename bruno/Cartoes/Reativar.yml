@@ -1,0 +1,14 @@
+info:
+  name: Reativar
+  type: http
+  seq: 7
+
+http:
+  method: POST
+  url: "{{base_url}}/api/card/1/activate"
+  auth: none
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

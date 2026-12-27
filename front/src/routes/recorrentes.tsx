@@ -1,3 +1,4 @@
+import { CardSelect } from "#/components/ui/card-select.tsx";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -18,6 +19,7 @@ import {
   type RecurringExpense,
 } from "#/domains/recurring/api.ts";
 import { listCategories } from "#/domains/categories/queries.ts";
+import { listCards } from "#/domains/credit/api.ts";
 import {
   formatCurrencyFromCents,
   parseCurrencyInputToCents,
@@ -38,6 +40,7 @@ type Draft = {
   name: string;
   amount: string;
   category_id: string;
+  card_id: string;
   installments: string;
   paid_installments: string;
   frequency: Frequency;
@@ -49,6 +52,7 @@ const blank = (): Draft => ({
   name: "",
   amount: "",
   category_id: "",
+  card_id: "",
   installments: "",
   paid_installments: "0",
   frequency: "MONTHLY",
@@ -276,20 +280,34 @@ function Page() {
   });
   const { data: categories = [] } = useQuery({
     queryKey: ["categories"],
-    queryFn: listCategories,
+    queryFn: () => listCategories(),
+  });
+  const { data: cards = [], isError: cardsError } = useQuery({
+    queryKey: ["cards"],
+    queryFn: listCards,
   });
   const save = useMutation({
     mutationFn: (d: Draft) => {
       if (!d.category_id) throw new Error("Selecione uma categoria.");
-      if (Number(d.installments) > 10000) throw new Error("O máximo é 10000 parcelas.");
-      if (Number(d.installments) > 0 && Number(d.paid_installments) > Number(d.installments)) throw new Error("As parcelas pagas não podem superar o total de parcelas.");
+      if (Number(d.installments) > 10000)
+        throw new Error("O máximo é 10000 parcelas.");
+      if (
+        Number(d.installments) > 0 &&
+        Number(d.paid_installments) > Number(d.installments)
+      )
+        throw new Error(
+          "As parcelas pagas não podem superar o total de parcelas.",
+        );
       return saveRecurring({
         id: d.id,
         name: d.name,
         amount: parseCurrencyInputToCents(d.amount),
         category_id: d.category_id ? Number(d.category_id) : null,
-        installments: Number(d.installments) > 0 ? Number(d.installments) : null,
-        paid_installments: Number(d.installments) > 0 ? Number(d.paid_installments) : 0,
+        card_id: d.card_id ? Number(d.card_id) : null,
+        installments:
+          Number(d.installments) > 0 ? Number(d.installments) : null,
+        paid_installments:
+          Number(d.installments) > 0 ? Number(d.paid_installments) : 0,
         frequency: d.frequency,
         start_date: d.start_date,
         end_date: d.end_date || null,
@@ -297,7 +315,16 @@ function Page() {
       });
     },
     onSuccess: () => {
-      query.invalidateQueries({ queryKey: ["recurring-expenses"] });
+      for (const key of [
+        "recurring-expenses",
+        "credit",
+        "cards",
+        "transactions",
+        "dashboard",
+        "categories",
+        "projection",
+      ])
+        query.invalidateQueries({ queryKey: [key] });
       setDraft(null);
       showToast("Gasto recorrente salvo.", "success");
     },
@@ -306,11 +333,26 @@ function Page() {
   const remove = useMutation({
     mutationFn: removeRecurring,
     onSuccess: () => {
-      query.invalidateQueries({ queryKey: ["recurring-expenses"] });
+      for (const key of [
+        "recurring-expenses",
+        "credit",
+        "cards",
+        "transactions",
+        "dashboard",
+        "categories",
+        "projection",
+      ])
+        query.invalidateQueries({ queryKey: [key] });
       setDeleting(null);
       showToast("Gasto recorrente excluído.", "info");
     },
-    onError: (error: Error) => showToast(error.message, "error"),
+    onError: (error: Error) =>
+      showToast(
+        error.message === "Failed to fetch"
+          ? "Não foi possível conectar ao servidor. Tente novamente."
+          : error.message,
+        "error",
+      ),
   });
   const edit = (x: RecurringExpense) =>
     setDraft({
@@ -318,6 +360,7 @@ function Page() {
       name: x.name,
       amount: centsToDecimalInput(x.amount),
       category_id: x.category_id ? String(x.category_id) : "",
+      card_id: x.card_id ? String(x.card_id) : "",
       installments: x.installments ? String(x.installments) : "",
       paid_installments: String(x.paid_installments ?? 0),
       frequency: x.frequency,
@@ -360,6 +403,8 @@ function Page() {
                   <h2 className="truncate font-semibold">{x.name}</h2>
                   <p className="mt-1 text-xs text-slate-500">
                     {labels[x.frequency]}
+                    {x.card_id &&
+                      ` · ${cards.find((c) => c.id === x.card_id)?.name ?? "Cartão"}`}
                   </p>
                 </div>
                 <p className="shrink-0 font-semibold tabular-nums">
@@ -421,7 +466,15 @@ function Page() {
                   key={x.id}
                   className="border-t border-slate-100 dark:border-zinc-800"
                 >
-                  <td className="px-5 py-4 font-medium">{x.name}</td>
+                  <td className="px-5 py-4 font-medium">
+                    {x.name}
+                    {x.card_id && (
+                      <span className="mt-1 block text-xs font-normal text-slate-500">
+                        {cards.find((c) => c.id === x.card_id)?.name ??
+                          "Cartão"}
+                      </span>
+                    )}
+                  </td>
                   <td className="px-5 py-4">{labels[x.frequency]}</td>
                   <td className="px-5 py-4">
                     <span
@@ -437,15 +490,12 @@ function Page() {
                   <td className="px-5 py-4 text-right tabular-nums">
                     {formatCurrencyFromCents(x.amount)}
                   </td>
-                  <td className="px-5 py-4 text-right">
+                  <td className="px-5 py-4 text-right text-slate-500">
                     <button onClick={() => edit(x)} className="p-2">
                       <Pencil className="size-4" />
                     </button>
-                    <button
-                      onClick={() => setDeleting(x)}
-                      className="p-2 text-red-600"
-                    >
-                      <Trash2 className="size-4" />
+                    <button onClick={() => setDeleting(x)} className="p-2">
+                      <Trash2 className="w-4 h-4" />
                     </button>
                   </td>
                 </tr>
@@ -515,7 +565,7 @@ function Page() {
                   }
                   inputMode="decimal"
                   placeholder="0,00"
-                  className="w-full bg-transparent text-3xl font-bold font-mono-tabular text-slate-900 placeholder:text-slate-300 focus:outline-none dark:text-white dark:placeholder:text-zinc-700"
+                  className="recurring-amount-input w-full bg-transparent text-3xl font-bold font-mono-tabular text-slate-900 placeholder:text-slate-300 focus:outline-none dark:text-white dark:placeholder:text-zinc-700"
                 />
               </div>
               <div className="mt-3 flex items-center gap-1.5 overflow-x-auto border-t border-slate-200/70 pt-2.5 dark:border-zinc-800/80">
@@ -576,31 +626,55 @@ function Page() {
             </label>
             <div
               className="grid items-end transition-[grid-template-columns,column-gap] duration-300 ease-in-out motion-reduce:transition-none"
-              style={{ gridTemplateColumns: Number(draft.installments) > 0 ? "minmax(0, 1fr) minmax(0, 1fr)" : "minmax(0, 1fr) minmax(0, 0fr)", columnGap: Number(draft.installments) > 0 ? "0.75rem" : "0rem" }}
+              style={{
+                gridTemplateColumns:
+                  Number(draft.installments) > 0
+                    ? "minmax(0, 1fr) minmax(0, 1fr)"
+                    : "minmax(0, 1fr) minmax(0, 0fr)",
+                columnGap: Number(draft.installments) > 0 ? "0.75rem" : "0rem",
+              }}
             >
-            <label className="block min-w-0 text-xs font-medium">
-              Número de parcelas
-              <input
-                type="text"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                maxLength={5}
-                value={draft.installments}
-                onChange={(e) =>
-                  setDraft({ ...draft, installments: e.target.value.replace(/\D/g, "") })
-                }
-                placeholder="Sem limite"
-                className="mt-1.5 min-h-11.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-mono-tabular text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:ring-amber-400"
-              />
-            </label>
-              <div className="min-w-0 overflow-hidden" aria-hidden={Number(draft.installments) <= 0}>
-                <label className={`block min-w-0 whitespace-nowrap text-xs font-medium transition-opacity duration-300 motion-reduce:transition-none ${Number(draft.installments) > 0 ? "opacity-100" : "opacity-0"}`}>
+              <label className="block min-w-0 text-xs font-medium">
+                Número de parcelas
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  maxLength={5}
+                  value={draft.installments}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      installments: e.target.value.replace(/\D/g, ""),
+                    })
+                  }
+                  placeholder="Sem limite"
+                  className="mt-1.5 min-h-11.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-mono-tabular text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:ring-amber-400"
+                />
+              </label>
+              <div
+                className="min-w-0 overflow-hidden"
+                aria-hidden={Number(draft.installments) <= 0}
+              >
+                <label
+                  className={`block min-w-0 whitespace-nowrap text-xs font-medium transition-opacity duration-300 motion-reduce:transition-none ${Number(draft.installments) > 0 ? "opacity-100" : "opacity-0"}`}
+                >
                   Parcelas pagas
-                  <input type="text" inputMode="numeric" pattern="[0-9]*" maxLength={5}
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    maxLength={5}
                     disabled={Number(draft.installments) <= 0}
                     value={draft.paid_installments}
-                    onChange={(e) => setDraft({ ...draft, paid_installments: e.target.value.replace(/\D/g, "") })}
-                    className="mt-1.5 block min-h-11.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-mono-tabular text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:ring-amber-400" />
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        paid_installments: e.target.value.replace(/\D/g, ""),
+                      })
+                    }
+                    className="mt-1.5 block min-h-11.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-mono-tabular text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:ring-amber-400"
+                  />
                 </label>
               </div>
             </div>
@@ -625,6 +699,27 @@ function Page() {
                 onChange={(category_id) => setDraft({ ...draft, category_id })}
               />
             </label>
+            <label className="block text-xs font-medium">
+              Cobrança
+              <div className="mt-1.5">
+                <CardSelect
+                  id="recurring-card"
+                  value={draft.card_id}
+                  onChange={(card_id) => setDraft({ ...draft, card_id })}
+                  cards={cards.filter(
+                    (c) => c.is_active || String(c.id) === draft.card_id,
+                  )}
+                  disabled={cardsError}
+                  emptyLabel="Direto nas movimentações"
+                />
+              </div>
+            </label>
+            {cardsError && (
+              <p role="alert" className="text-sm text-red-600">
+                Não foi possível carregar os cartões. Tente novamente antes de
+                salvar.
+              </p>
+            )}
             <label className="flex min-h-11 items-center gap-2.5 text-sm font-medium text-slate-700 dark:text-zinc-300">
               <input
                 type="checkbox"
@@ -648,7 +743,7 @@ function Page() {
                 Cancelar
               </button>
               <button
-                disabled={save.isPending}
+                disabled={save.isPending || (cardsError && !!draft.card_id)}
                 className="min-h-12 w-full flex-1 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-emerald-500 disabled:opacity-50 dark:bg-amber-400 dark:text-zinc-950 dark:hover:bg-amber-300"
               >
                 {save.isPending ? "Salvando..." : "Salvar gasto recorrente"}
@@ -685,7 +780,9 @@ function Page() {
               <span className="font-semibold text-slate-700 dark:text-zinc-200">
                 “{deleting.name}”
               </span>
-              . Esta ação não pode ser desfeita.
+              . Os lançamentos vinculados serão removidos, exceto os de faturas
+              pagas ou parcialmente pagas, que serão preservados. Esta ação não
+              pode ser desfeita.
             </p>
             <div className="mt-5 flex items-center justify-end gap-3">
               <button

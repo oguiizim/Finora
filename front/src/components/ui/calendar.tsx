@@ -128,7 +128,7 @@ export function Calendar({
         day_button: 'inline-flex h-8 w-8 items-center justify-center rounded-lg text-sm font-normal text-slate-700 transition-colors hover:bg-emerald-50 hover:text-emerald-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/30 dark:text-zinc-200 dark:hover:bg-amber-400/10 dark:hover:text-amber-300 dark:focus:ring-amber-400/30',
         today: 'font-bold text-emerald-700 dark:text-amber-300',
         outside: '[&>button]:text-slate-400 [&>button]:opacity-60 dark:[&>button]:text-zinc-500',
-        selected: '',
+        selected: '[&>button]:rounded-xl [&>button]:bg-emerald-600 [&>button]:font-semibold [&>button]:text-white dark:[&>button]:bg-amber-400 dark:[&>button]:text-zinc-950',
         range_start: '[&>button]:rounded-xl [&>button]:bg-emerald-600 [&>button]:font-semibold [&>button]:text-white dark:[&>button]:bg-amber-400 dark:[&>button]:text-zinc-950',
         range_end: '[&>button]:rounded-xl [&>button]:bg-emerald-600 [&>button]:font-semibold [&>button]:text-white dark:[&>button]:bg-amber-400 dark:[&>button]:text-zinc-950',
         range_middle: 'text-slate-700 dark:text-zinc-200',

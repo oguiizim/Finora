@@ -19,9 +19,11 @@ export const Route = createRootRoute({
 });
 
 function RouteLayout() {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, isLoading, sessionError, retrySession } = useAuth();
   const path = useRouterState({ select: (state) => state.location.pathname });
   const isPublic = path === "/login" || path === "/cadastro";
+  if (isLoading) return <div className="p-8 text-sm text-slate-500">Verificando sessão...</div>;
+  if (sessionError) return <div className="p-8 text-sm"><p role="alert">{sessionError}</p><button type="button" onClick={retrySession} className="mt-3 underline">Tentar novamente</button></div>;
   if (isPublic) return isAuthenticated ? <Navigate to="/" /> : <Outlet />;
   if (!isAuthenticated) return <Navigate to="/login" />;
   return <AppShell><Outlet /></AppShell>;

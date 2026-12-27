@@ -1,0 +1,21 @@
+info:
+  name: Corrigir pagamento
+  type: http
+  seq: 14
+
+http:
+  method: PUT
+  url: "{{base_url}}/api/credit-payment/1"
+  body:
+    type: json
+    data: |-
+      {
+        "amount": 15000,
+        "idempotency_key": "substitua-por-chave-unica-correcao"
+      }
+  auth: none
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

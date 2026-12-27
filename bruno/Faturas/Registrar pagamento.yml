@@ -1,0 +1,23 @@
+info:
+  name: Registrar pagamento
+  type: http
+  seq: 11
+
+http:
+  method: POST
+  url: "{{base_url}}/api/credit-invoice/1/payments"
+  body:
+    type: json
+    data: |-
+      {
+        "amount": 20000,
+        "payment_date": "2026-12-15",
+        "idempotency_key": "substitua-por-chave-unica-pagamento"
+      }
+  auth: none
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+
