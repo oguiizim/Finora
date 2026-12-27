@@ -10,6 +10,6 @@ test("produção usa a API do mesmo domínio, independentemente da URL de desenv
 
 test("a rota da API vem antes da rota da aplicação na configuração Vercel", () => {
   const config = JSON.parse(readFileSync(new URL("../../../vercel.json", import.meta.url), "utf8"));
-  expect(config.rewrites[0]).toEqual({ source: "/api/:path*", destination: "https://finoraback.vercel.app/api/:path*" });
+  expect(config.rewrites[0]).toEqual({ source: "/api/:path(.*)", destination: "https://finoraback.vercel.app/api/:path" });
   expect(config.rewrites[1].destination).toBe("/index.html");
 });
