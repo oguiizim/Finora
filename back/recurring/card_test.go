@@ -222,7 +222,7 @@ func TestSavingCardRecurringCreatesCurrentChargeOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	small := int64(2)
-	if _, err = s.Create(1, UpsertExpense{Name: "Insufficient", Amount: 100, CategoryID: &category, CardID: &small, Frequency: Monthly, StartDate: month, Status: Active}); err != credit.ErrInsufficientLimit {
+	if _, err = s.Create(1, UpsertExpense{Name: "Insufficient", Amount: 200, CategoryID: &category, CardID: &small, Frequency: Monthly, StartDate: month, Status: Active}); err != credit.ErrInsufficientLimit {
 		t.Fatalf("insufficient limit: %v", err)
 	}
 	if err = db.QueryRow(`SELECT count(*) FROM recurring_expenses WHERE name='Insufficient'`).Scan(&nrows); err != nil || nrows != 0 {

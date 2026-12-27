@@ -1,5 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "go",
-  "crons": [{ "path": "/api/cron/recurring-cards", "schedule": "0 3 * * *" }]
+  "schedules": {
+    "recurring-card-charges": {
+      "path": "/api/cron/recurring-cards",
+      "schedule": "0 3 * * *",
+      "requestMethod": "GET"
+    }
+  }
 }

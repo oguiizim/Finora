@@ -317,6 +317,48 @@ func TestReservationStopsAtLastOccurrenceAndDoesNotRepeatChargedDate(t *testing.
 	}
 }
 
+func TestRecurringReservationDoesNotDuplicatePendingPurchase(t *testing.T) {
+	db := creditDB(t)
+	s := NewService(db)
+	now := time.Date(2026, 1, 5, 15, 0, 0, 0, time.UTC)
+	if _, err := db.Exec(`UPDATE credit_cards SET credit_limit=50000 WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	gym, err := s.CreatePurchase(1, PurchaseInput{CardID: 1, Description: "Academia", TotalAmount: 16990, Installments: 1, PurchaseDate: "2026-01-05"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.CreatePurchase(1, PurchaseInput{CardID: 1, Description: "Capa", TotalAmount: 6500, Installments: 1, PurchaseDate: "2026-01-05"}, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(`INSERT INTO recurring_expenses(id,user_id,name,amount,frequency,start_date,status,card_id) VALUES (1,1,'Academia',16990,'MONTHLY','2026-01-05','ACTIVE',1),(2,1,'Outro',1690,'MONTHLY','2026-01-07','ACTIVE',1); INSERT INTO recurring_expense_payments(recurring_expense_id,credit_purchase_id,occurrence_date) VALUES(1,?,'2026-01-05')`, gym); err != nil {
+		t.Fatal(err)
+	}
+	check := func(committed, available int64) {
+		t.Helper()
+		l, err := s.Limit(1, 1, now)
+		if err != nil || l.Committed != committed || l.Available != available {
+			t.Fatalf("limit %+v, want committed=%d available=%d: %v", l, committed, available, err)
+		}
+	}
+	// The pending gym charge is counted once; a separate future recurrence is reserved.
+	check(25180, 24820)
+	if _, err = s.payInvoiceAt(1, 1, PaymentInput{Amount: 5000, PaymentDate: "2026-01-05", IdempotencyKey: "partial"}, now); err != nil {
+		t.Fatal(err)
+	}
+	check(20180, 29820)
+	if _, err = s.payInvoiceAt(1, 1, PaymentInput{Amount: 18490, PaymentDate: "2026-01-05", IdempotencyKey: "remaining"}, now); err != nil {
+		t.Fatal(err)
+	}
+	// Once paid, the next gym occurrence is reserved again.
+	check(18680, 31320)
+	if err = s.RevisePayment(1, 2, 0, "remove-remaining", now); err != nil {
+		t.Fatal(err)
+	}
+	// Undoing the payment restores the pending charge and removes its reservation.
+	check(20180, 29820)
+}
+
 func TestInvoiceClosesAfterCivilClosingDate(t *testing.T) {
 	db := creditDB(t)
 	s := NewService(db)

@@ -73,9 +73,9 @@ type Reservation struct {
 }
 
 // Reservations returns at most the first unrecorded future occurrence for
-// each active recurrence, respecting the original anchor and its end date.
+// each active recurrence without a pending installment on this card.
 func Reservations(tx *sql.Tx, user, card int64, today string) ([]Reservation, error) {
-	rows, err := tx.Query(`SELECT id,amount,frequency,start_date,end_date FROM recurring_expenses WHERE user_id=? AND card_id=? AND status='ACTIVE' AND (end_date IS NULL OR end_date>=?) AND (installments IS NULL OR paid_installments<installments)`, user, card, today)
+	rows, err := tx.Query(`SELECT e.id,e.amount,e.frequency,e.start_date,e.end_date FROM recurring_expenses e WHERE e.user_id=? AND e.card_id=? AND e.status='ACTIVE' AND (e.end_date IS NULL OR e.end_date>=?) AND (e.installments IS NULL OR e.paid_installments<e.installments) AND NOT EXISTS (SELECT 1 FROM recurring_expense_payments rp JOIN credit_installments x ON x.purchase_id=rp.credit_purchase_id WHERE rp.recurring_expense_id=e.id AND x.user_id=e.user_id AND x.card_id=e.card_id AND x.status='PENDING')`, user, card, today)
 	if err != nil {
 		return nil, err
 	}

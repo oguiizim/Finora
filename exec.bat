@@ -54,12 +54,16 @@ try {
     Write-Host 'Iniciando Finora em modo local...' -ForegroundColor Cyan
     $go = Get-Command go -CommandType Application -ErrorAction Stop | Select-Object -First 1
     $bun = Get-Command bun -CommandType Application -ErrorAction Stop | Select-Object -First 1
-    if (-not (Test-Path -LiteralPath (Join-Path $frontend 'node_modules'))) {
-        throw 'Dependencias do frontend nao encontradas. Execute bun install na pasta front e tente novamente.'
-    }
     foreach ($port in @($backendPort, $frontendPort)) {
         if (-not (Test-PortAvailable $port)) { throw "A porta $port ja esta em uso. Encerre o servico que a utiliza e tente novamente." }
     }
+
+    Write-Host 'Verificando dependencias do frontend...'
+    Push-Location $frontend
+    try {
+        & $bun.Source install --frozen-lockfile
+        if ($LASTEXITCODE -ne 0) { throw 'Nao foi possivel instalar as dependencias do frontend.' }
+    } finally { Pop-Location }
 
     # Do not migrate a configured cloud database when starting a local preview.
     $env:USE_CLOUD = 'false'
@@ -85,7 +89,7 @@ try {
     Wait-ForUrl "$backendUrl/api/health" $backendProcess 'Backend'
 
     Write-Host 'Iniciando frontend...'
-    $frontendProcess = Start-Process -FilePath $bun.Source -ArgumentList @('run', 'dev', '--', '--port', [string]$frontendPort, '--strictPort') -WorkingDirectory $frontend -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $logDir 'frontend.out.log') -RedirectStandardError (Join-Path $logDir 'frontend.err.log')
+    $frontendProcess = Start-Process -FilePath $bun.Source -ArgumentList @('run', 'dev', '--', '--port', [string]$frontendPort, '--strictPort', '--force') -WorkingDirectory $frontend -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $logDir 'frontend.out.log') -RedirectStandardError (Join-Path $logDir 'frontend.err.log')
     Wait-ForUrl "$frontendUrl/" $frontendProcess 'Frontend'
 
     Write-Host "Finora disponivel em $frontendUrl" -ForegroundColor Green
