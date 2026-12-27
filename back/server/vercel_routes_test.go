@@ -51,6 +51,9 @@ func TestMainRouterServesAPIAndCron(t *testing.T) {
 		if w.Code != tc.want || w.Header().Get("Access-Control-Allow-Origin") != "https://front.example.com" {
 			t.Errorf("%s %s: status %d, origin %q; want %d", tc.method, tc.path, w.Code, w.Header().Get("Access-Control-Allow-Origin"), tc.want)
 		}
+		if tc.method != http.MethodOptions && w.Header().Get("Cache-Control") != "private, no-store" {
+			t.Errorf("%s %s: response should not be cached: %q", tc.method, tc.path, w.Header().Get("Cache-Control"))
+		}
 	}
 }
 

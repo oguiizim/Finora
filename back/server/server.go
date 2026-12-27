@@ -64,6 +64,11 @@ func connectDatabase() (*sql.DB, error) {
 }
 
 func registerRoutes(api *gin.RouterGroup, db *sql.DB, tokens *auth.TokenManager) {
+	// API responses contain user-specific data and must not be cached by a proxy.
+	api.Use(func(c *gin.Context) {
+		c.Header("Cache-Control", "private, no-store")
+		c.Next()
+	})
 	categoryHandler := category.InitHandler(category.InitService(category.InitRepository(db)))
 	transactionHandler := transaction.InitHandler(transaction.InitService(transaction.InitRepository(db)))
 	recurringHandler := recurring.InitHandler(recurring.InitService(recurring.InitRepository(db)))

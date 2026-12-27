@@ -1,6 +1,7 @@
 import { clearSession, saveSession, sessionGeneration, type AuthSession } from "#/lib/auth.ts";
 import { resolvePeriodRange } from "./calculations.ts";
 import { financialImpact } from "./financial-impact.ts";
+import { apiBase } from "./api-base.ts";
 
 export interface TransactionWithCategory {
   id: string;
@@ -31,7 +32,7 @@ export interface ListTransactionsResult {
   };
   periodRange: ReturnType<typeof resolvePeriodRange>;
 }
-export const API = import.meta.env.VITE_API_URL ?? "http://localhost:8080/api";
+export const API = apiBase(import.meta.env.PROD, import.meta.env.VITE_API_URL);
 
 async function request(path: string, init: RequestInit = {}) {
   const headers = new Headers(init.headers);
